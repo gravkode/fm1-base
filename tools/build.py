@@ -1301,6 +1301,8 @@ def usb_audio_flags():
         flags += [f"-DFM1B_UAC_CH={ch}", "-DFM1B_UAC_CAPTURE=1", f"-DFM1B_UAC_24={int(ch <= 4)}"]   # (24-bit up to 4 channels: 8 fills a packet at 16)
     if "usb_audio_in_host_clock" in CONF:
         flags.append(f"-DFM1B_UAC_HOST_CLOCK={int(bool(CONF['usb_audio_in_host_clock']))}")
+    if os.environ.get("FM1B_UAC_SAW") == "1":   # (a bench build: sawtooths on the app's channels, tools/uac_check.py)
+        flags.append("-DFM1B_UAC_SAW=1")
     if "usb_audio_out_feedback" in CONF:
         flags.append(f"-DFM1B_UAC_OUT_FEEDBACK={int(bool(CONF['usb_audio_out_feedback']))}")
     if "usb_audio_out_24bit" in CONF:

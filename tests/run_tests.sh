@@ -62,6 +62,9 @@ run shim_lock sh -c "$CC -std=c99 -Wall -Wextra -Werror -O2 -Idevice -o $OUT/shi
 run layout "$PY" tests/layout_test.py
 # "FM1-XXXX": the four hex digits from the flash's unique ID (plat_uid.h), the name built from them
 run dev-name sh -c "$CC -std=c11 -Wall -Wextra -Werror -O1 -o $OUT/dev_name_test tests/dev_name_test.c && $OUT/dev_name_test"
+# USB audio with every channel the app's on the computer's clock (usb_audio_channels with usb_audio_in_host_clock:
+# felucca-bsp's UA_MC_HC, Terykons'): thirty model seconds at three clocks and loads, the ring steady, the sines clean
+run uac-mc-hc sh -c "$CC -O2 -w -Ibsp/chip -o $OUT/uac_mc_hc_test tests/uac_mc_hc_test.c -lm && $OUT/uac_mc_hc_test"
 # USB audio (felucca-bsp's chip/usb.c, tests/uac_test.c) as fm1-base builds it: the default (its descriptors byte for
 # byte as before an app's own channels), an app's 4 channels in 24-bit with the output, and the input on the
 # computer's clock (usb_audio_in_host_clock: minutes of a model host and crystal), and the output with its feedback

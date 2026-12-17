@@ -207,6 +207,10 @@ static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER4-based, TIME
 #define FM1B_UAC_HOST_CLOCK 0     /* 1: the input on the computer's clock (felucca-bsp resamples it to 44.1 kHz) */
 #endif
 #define FELUCCA_UAC_HOST_CLOCK FM1B_UAC_HOST_CLOCK
+#ifdef FM1B_UAC_SAW
+#define FELUCCA_UAC_SAW FM1B_UAC_SAW  /* (a bench build: sawtooths on the app's channels, with usb_audio_channels and the
+                                       * computer's clock: tools/uac_check.py) */
+#endif
 #ifndef FM1B_UAC_OUT_FEEDBACK
 #define FM1B_UAC_OUT_FEEDBACK 0   /* 1: the output asynchronous, its rate the FM-1's (felucca-bsp's explicit feedback) */
 #endif

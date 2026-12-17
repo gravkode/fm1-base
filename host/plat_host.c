@@ -1645,7 +1645,7 @@ int16_t *plat_usb_ch(uint32_t off, uint32_t *run)
         return 0;
     }
     *run = APP_BLOCK - off;
-    return &usb_ch[off][2];
+    return &usb_ch[off][PLAT_USB_CH_ALL ? 0 : 2];   /* (PLAT_USB_CH_ALL: the app's every channel, the master's too) */
 }
 static void usb_ch_master(const int32_t *blk)       /* the master into 1 and 2, as the device's tap takes it */
 {
@@ -3062,7 +3062,8 @@ static void sim_render(int32_t *blk)            /* one APP_BLOCK-frame block, as
     uac_in_now = 0;
 #endif
 #if HOST_USB_CH
-    usb_ch_master(blk);
+    if (!PLAT_USB_CH_ALL)
+        usb_ch_master(blk);
     if (uwav) {
         fwrite(usb_ch, sizeof usb_ch, 1, uwav);
         uwav_frames += APP_BLOCK;

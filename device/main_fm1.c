@@ -96,7 +96,12 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     if (!radio_quiet)                                 /* (USB audio's code is in the flash too: none while the radio
                                                      * calibrates, when a fetch can come back corrupted; a CTL-1 crashed
                                                      * so, returning to a garbled address, 0.6 s into each start) */
+    {
+#if UA_MC_HC
+        uac_mc_join();                              /* (the last half's job done: its block is this one's) */
+#endif
         uac_render_start();
+    }
 #endif
     {
         uint32_t k, gain = APP_GAIN(master_pos);
@@ -151,6 +156,10 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
 #endif
         }
     }
+#if FELUCCA_UAC && UA_MC_HC
+    if (!radio_quiet)
+        uac_mc_push();                              /* the block into the USB ring: the second core's job */
+#endif
     us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
     audio_dbg.last_us = us;                         /* (plat_audio_debug: DEBUG pages) */
     audio_dbg.budget_us = budget;

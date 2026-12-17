@@ -815,7 +815,13 @@ void plat_usb_play_gain(uint32_t q12);
 #ifndef FM1B_UAC_CAPTURE
 #define FM1B_UAC_CAPTURE 0
 #endif
-#define PLAT_USB_CH (FM1B_UAC_CH - 2)
+#ifndef FM1B_UAC_HOST_CLOCK
+#define FM1B_UAC_HOST_CLOCK 0
+#endif
+/* PLAT_USB_CH_ALL (usb_audio_channels with usb_audio_in_host_clock: felucca-bsp's UA_MC_HC): the app gives every
+ * channel, the master's on 1 and 2 too (p[0], p[1]: its own choice of level), PLAT_USB_CH of them from channel 1 */
+#define PLAT_USB_CH_ALL (FM1B_UAC_CH > 2 && !FM1B_UAC_CAPTURE && FM1B_UAC_HOST_CLOCK)
+#define PLAT_USB_CH (PLAT_USB_CH_ALL ? FM1B_UAC_CH : FM1B_UAC_CH - 2)
 #define PLAT_USB_CH_STRIDE FM1B_UAC_CH
 int16_t *plat_usb_ch(uint32_t off, uint32_t *run);
 

@@ -498,6 +498,38 @@ static volatile uint32_t usb_play_q12 = 4096u;
 void plat_usb_play_gain(uint32_t q12) { usb_play_q12 = q12 > 4096u ? 4096u : q12; }
 #if FM1B_UAC && FM1B_UAC_CH > 2 && !FM1B_UAC_CAPTURE
 int16_t *plat_usb_ch(uint32_t off, uint32_t *run) { return uac_ch_frame(off, run); }
+#if UA_MC_HC
+/* (usb_audio_channels with usb_audio_in_host_clock) the render's block into the USB ring at the computer's clock
+ * (felucca-bsp uac_mc_job, in RAM): on the second core when it takes the job, while this core goes on (the render is
+ * over, its jobs joined; the job calls nothing in the flash, and the flash windows wait for a job out); else here.
+ * The next render waits for it first (uac_mc_join): the block is that render's */
+static uint8_t mc_out;                              /* a job handed out, not yet waited for */
+static void uac_mc_push(void)
+{
+    void (*volatile job)(uint32_t) = uac_mc_job;        /* (XIP -> RAM: past a call's 23-bit reach) */
+    if (!uac.feed)
+        return;
+#if FM1B_CPU2
+    if (plat_cpu2_on() && plat_cpu2_run(job, HALF_FRAMES)) {
+        mc_out = 1;
+        return;
+    }
+#endif
+    job(HALF_FRAMES);
+}
+static void uac_mc_join(void)
+{
+    if (!mc_out)
+        return;
+    mc_out = 0;
+#if FM1B_CPU2
+    if (plat_cpu2_wait() < 0) {                         /* (given up, the job dropped: the block is still here) */
+        void (*volatile job)(uint32_t) = uac_mc_job;
+        job(HALF_FRAMES);
+    }
+#endif
+}
+#endif
 #else
 int16_t *plat_usb_ch(uint32_t off, uint32_t *run) { (void)off; *run = 0; return 0; }
 #endif
