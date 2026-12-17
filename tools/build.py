@@ -32,7 +32,13 @@ APP_DIR holds the app (app.h, app.c, its sources) and its fm1.toml:
                              unless usb_audio_in_name / usb_audio_out_name are set): a name with something of this FM-1 in it
                              (plat.h plat_dev_id, plat_dev_name: "FM1-XXXX"); the manufacturer stays usb_manufacturer's
   o2 = ["dsp/engine.c"]      separate units compiled at -O2 (the app's DSP), relative to APP_DIR (globs too); each with
-                             its own directory on the include path
+                             its own directory on the include path (a C++ unit, .cc/.cpp/.cxx: for its quoted includes
+                             alone, -iquote, so a header there named like the C library's, Plaits'
+                             physical_modelling/string.h, does not hide <string.h>). A C++ unit is C++11, no
+                             exceptions, no RTTI, and no static constructors on the FM-1: the app constructs its C++
+                             objects itself; the host and the browser link their C++ library
+  o2_device_include = ["vendor/cxx"]   include directories for the o2 units on the FM-1 only (a C or C++ library's
+                             headers the toolchain lacks), relative to APP_DIR; the host and the browser use their own
   unity_opt = "z"            the unity build (the platform, the app but its o2 units) at -Oz instead of -Os: smaller,
                              a little slower (what runs in the audio interrupt outside the o2 units, too)
   os = ["ui/*.c"]            of the o2 units, those the firmware compiles at -Os instead (globs too; each must name
@@ -485,6 +491,17 @@ CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-fu
 # build (-ffp-contract=off) computes the same samples
 CPU = "r3"                          # the core: the compiler, the LTO plugin and objdump (to decode its FPU instructions)
 FPU = [f"-mcpu={CPU}", "-mfprev1", "-ffp-contract=off"]
+CXX_FLAGS = ["-std=c++11", "-fno-exceptions", "-fno-rtti"]   # an o2 unit in C++ (.cc, .cpp, .cxx), everywhere
+CXX_SUFFIXES = (".cc", ".cpp", ".cxx")
+
+
+def cxx_unit(f):
+    return Path(f).suffix in CXX_SUFFIXES
+
+
+def cxx_flags(flags):
+    """a C unit's flags for a C++ one: no C standard, the C++ flags"""
+    return [*(a for a in flags if not str(a).startswith("-std=")), *CXX_FLAGS]
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)
@@ -633,6 +650,9 @@ def open_tool(tool, rel):
     """JieLi's tool and arguments -> the open toolchain's command (open_tc): clang, ld.lld, llvm-objcopy, llvm-objdump"""
     b = open_tc()
     name = tool.rsplit("/", 1)[-1]
+    if tool == "cxx":                             # (an o2 unit in C++)
+        return [str(b / "clang++"), "-target", "pi32v2", *[a for a in rel if a not in OPEN_DROP],
+                *os.environ.get("FM1B_OPEN_CFLAGS", "").split()]
     if tool == "cc":
         extra = os.environ.get("FM1B_OPEN_CFLAGS", "").split()   # (an experiment's flags, e.g. the machine outliner)
         if any(str(a).endswith(("unity.c", "unity.ll", "unity.pass.ll")) for a in rel):   # (the unity build alone: the
@@ -753,6 +773,8 @@ def tc(tool, *args, cwd=None):
     rel = [os.path.relpath(Path(a).resolve(), cwd) if isinstance(a, Path) else a for a in args]   # (may go up: the trim's archive)
     if tool == "cc" and not OPEN:   # the toolchain's cc wrapper needs python3; call clang directly
         tool, rel = "pi32v2/bin/clang", ["-target", "pi32v2", *rel]
+    if tool == "cxx" and not OPEN:  # (an o2 unit in C++)
+        tool, rel = "pi32v2/bin/clang++", ["-target", "pi32v2", *rel]
     work = Path("/work") / cwd.relative_to(ROOT)
     if OPEN:                        # (the open toolchain's own tools, natively: open_tool)
         cmd = open_tool(tool, rel)
@@ -1547,13 +1569,18 @@ def build_app():
         units.append(("cc", "-c", APP / a, "-o", o))
         objs.append(o)
     (OUT / "o2").mkdir(parents=True, exist_ok=True)
-    o2_more = [*CONF.get("o2_cflags", []),
+    o2_more = [*inc(*(APP / d for d in CONF.get("o2_device_include", []))), *CONF.get("o2_cflags", []),
                *[a for h in CONF.get("o2_include", []) for a in ("-include", str((APP / h).resolve().relative_to(ROOT)))]]
     o2_units = []
     for f in o2_files():
         o = OUT / "o2" / (unit_name(f) + ".o")
-        units.append(("cc", *o2_level(o2, f, os_units), *o2_more, *inc(f.parent), *ir_out, f, "-o",
-                      o.with_suffix(".ll") if ir else o))
+        if cxx_unit(f):                           # (C++: the C++ flags, its directory for quoted includes alone)
+            units.append(("cxx", *cxx_flags(o2_level(o2, f, os_units)), *o2_more,
+                          "-iquote", str(f.parent.resolve().relative_to(ROOT)), *ir_out, f, "-o",
+                          o.with_suffix(".ll") if ir else o))
+        else:
+            units.append(("cc", *o2_level(o2, f, os_units), *o2_more, *inc(f.parent), *ir_out, f, "-o",
+                          o.with_suffix(".ll") if ir else o))
         objs.append(o)
         o2_units.append((f, o))
     jieli = (BLE and not OWN) or WIFI             # JieLi's libraries linked (the shim, LTO)
@@ -2011,8 +2038,12 @@ def o2_objects(cc, base_flags, out):
 
     def one(job):
         f, o = job
-        r = subprocess.run([cc, *base_flags, *extra, f"-I{f.parent}", "-c", str(f), "-o", str(o)],
-                           capture_output=True, text=True)
+        if cxx_unit(f):                           # (C++: the C++ compiler and flags, its directory for quoted includes)
+            cxx = "em++" if cc == "emcc" else os.environ.get("CXX", "c++")
+            cmd = [cxx, *cxx_flags(base_flags), *extra, "-iquote", str(f.parent), "-c", str(f), "-o", str(o)]
+        else:
+            cmd = [cc, *base_flags, *extra, f"-I{f.parent}", "-c", str(f), "-o", str(o)]
+        r = subprocess.run(cmd, capture_output=True, text=True)
         return r.stderr if r.returncode else ""
     with ThreadPoolExecutor(8) as ex:
         errs = [e for e in ex.map(one, jobs) if e]
@@ -2219,6 +2250,16 @@ def usb_audio_channels():
     return n
 
 
+def host_cxx_runtime(web=False):
+    """the host's C++ library, when an o2 unit is C++ (a template libc++ keeps in it: std::sort's); the host and the
+    browser link with the C compiler, and the FM-1 has none (its units make every template they use)"""
+    if not any(cxx_unit(f) for f in o2_files()):
+        return []
+    if web:
+        return ["-lc++", "-lc++abi"]
+    return ["-lc++"] if sys.platform == "darwin" else ["-lstdc++"]
+
+
 def build_host():
     """the app against a simulated FM-1 (host/plat_host.c), with this machine's compiler; -ffp-contract=off like the
     device (no fused multiply-add), so the samples match"""
@@ -2234,7 +2275,7 @@ def build_host():
            *wifi_own_flags(host=True),
            *uac,
            *(f"-I{d}" for d in (SRC / "device", SRC / "include", SRC / "lib", APP, GEN, *(APP / d for d in CONF.get("include", [])))),
-           "-o", str(exe), str(SRC / "host" / "plat_host.c"), *o2_objs, "-lm"]
+           "-o", str(exe), str(SRC / "host" / "plat_host.c"), *o2_objs, "-lm", *host_cxx_runtime()]
     r = subprocess.run(cmd, capture_output=True, text=True)
     sys.stderr.write(r.stderr)
     if r.returncode:
@@ -2365,7 +2406,7 @@ def build_web():
            "-Wno-unused-variable", "-DPLAT_HOST", "-DPLAT_WEB", *opt_flags(), *(f"-DFM1B_EMU_{p.upper()}=1" for p in parts), *["-DFM1B_BLE=1"] * BLE, *["-DFM1B_BLE_CENTRAL=1"] * (BLE and bool(CONF.get("ble_central"))), *["-DFM1B_BT_AUDIO=1"] * bta_sim(), *(bta_mem_flags() if bta_sim() else []), *["-DFM1B_WIFI=1"] * WIFI, *wifi_own_flags(host=True), *(f'-DAPP_VERSION="{VERSION}"',) * bool(VERSION),
            *(f"-I{d}" for d in (SRC / "host", SRC / "device", SRC / "include", SRC / "lib", APP, GEN, *(APP / d for d in CONF.get("include", [])))),
            *wf, "--no-entry", "-sSTANDALONE_WASM", "-sSTACK_SIZE=1048576", "-sINITIAL_MEMORY=33554432", "-sFILESYSTEM=0",
-           "-o", str(emu / "app.wasm"), str(SRC / "web" / "emu" / "emu_web.c"), *o2_objs,
+           "-o", str(emu / "app.wasm"), str(SRC / "web" / "emu" / "emu_web.c"), *o2_objs, *host_cxx_runtime(web=True),
            *[str(f) for u in CONF.get("web_link", []) for f in (sorted(APP.glob(u)) if any(ch in u for ch in "*?[")
                                                                else [APP / u])]]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -2488,7 +2529,7 @@ def build_rfm1():
            "-Wno-unused-parameter", "-Wno-unused-variable", *defs, *inc,
            "--no-entry", "-sSTANDALONE_WASM", "-sFILESYSTEM=0", "-sSTACK_SIZE=1048576",
            f"-sINITIAL_MEMORY={mem << 20}", "-sALLOW_MEMORY_GROWTH=0",
-           "-o", str(wasm), str(SRC / "host" / "rfm1.c"), *o2_objs]
+           "-o", str(wasm), str(SRC / "host" / "rfm1.c"), *o2_objs, *host_cxx_runtime(web=True)]
     r = subprocess.run(cmd, capture_output=True, text=True)
     sys.stderr.write(r.stderr)
     if r.returncode:
