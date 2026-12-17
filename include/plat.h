@@ -916,6 +916,12 @@ uint32_t plat_cpu_khz(void);           /* the CPU's clock, kHz: 360000 when its 
                                         * turns the render's microseconds into instructions (a CPU guard's cost model);
                                         * built for an app with APP_CPU_KHZ (below) */
 uint32_t plat_xruns(void);
+/* the audio interrupt's own times (Terykons' DEBUG page): the last half's whole render, USB and nested ticks included,
+ * its peak since the last reset, the half's budget, and the halves over 90 % of it; reset clears the peak and that
+ * count (the xruns stay: plat_xruns) */
+typedef struct { uint32_t last_us, peak_us, budget_us, overloads; } plat_audio_debug_t;
+void plat_audio_debug(plat_audio_debug_t *out);
+void plat_audio_debug_reset(void);
 int plat_cpu_396(void);                /* 1: this start raised the CPU to 396 MHz (APP_CPU_396 or fm1.toml cpu_clock = 396:
                                         * built with either) */
 

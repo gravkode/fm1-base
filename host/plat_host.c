@@ -1844,6 +1844,9 @@ static void ds_fill(ds_rec_t *r)                    /* what the simulator has of
 #endif
 }
 uint32_t plat_xruns(void) { return 0; }
+static plat_audio_debug_t audio_dbg;            /* (plat_audio_debug: the render's times, as main_fm1.c keeps them) */
+void plat_audio_debug(plat_audio_debug_t *out) { *out = audio_dbg; }
+void plat_audio_debug_reset(void) { audio_dbg.peak_us = audio_dbg.overloads = 0; }
 void plat_code_window(const void *end) { (void)end; }
 /* disk mode: no computer in the simulator; the app's screen and flush still run */
 static const plat_disk_t *host_disk;
@@ -3107,6 +3110,12 @@ static void sim_render(int32_t *blk)            /* one APP_BLOCK-frame block, as
     render_ns_total += dt;
     render_budget_ns_total += APP_BLOCK * 1e9 / 44100.0;
     cpu_pct = (uint32_t)(100.0 * dt / (APP_BLOCK * 1e9 / 44100.0));
+    audio_dbg.last_us = (uint32_t)(dt / 1000.0);
+    audio_dbg.budget_us = APP_BLOCK * 1000000u / 44100u;
+    if (audio_dbg.last_us > audio_dbg.peak_us)
+        audio_dbg.peak_us = audio_dbg.last_us;
+    if (audio_dbg.last_us > audio_dbg.budget_us * 9u / 10u)
+        audio_dbg.overloads++;
 }
 
 static void sim_ms_end(int frame)

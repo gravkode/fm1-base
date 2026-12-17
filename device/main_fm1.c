@@ -74,6 +74,20 @@ uint32_t plat_bta_job_inline(void) { return 0; }
 #endif
 #include "uac_mix.h"                                /* the USB recording, the computer's audio, in that order */
 #include "fm1_flash_ok.h"                          /* the flash parts the storage may use (FM1B_FLASH_JEDEC_OK) */
+static plat_audio_debug_t audio_dbg;               /* (plat_audio_debug: the audio interrupt's times) */
+void plat_audio_debug(plat_audio_debug_t *out)
+{
+    uint32_t f = plat_lock();
+    *out = audio_dbg;
+    plat_unlock(f);
+}
+void plat_audio_debug_reset(void)
+{
+    uint32_t f = plat_lock();
+    audio_dbg.peak_us = audio_dbg.overloads = 0;
+    plat_unlock(f);
+}
+
 static void render_block(int32_t *o)                /* ALNK0: one half, measured */
 {
     uint32_t t0 = fm1_ticks(), us, budget = HALF_FRAMES * 1000000u / FS;
@@ -138,6 +152,12 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
         }
     }
     us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+    audio_dbg.last_us = us;                         /* (plat_audio_debug: DEBUG pages) */
+    audio_dbg.budget_us = budget;
+    if (us > audio_dbg.peak_us)
+        audio_dbg.peak_us = us;
+    if (us > budget * 9u / 10u)
+        audio_dbg.overloads++;
 #ifdef APP_OVERLOAD
     if (us > budget * 9u / 10u)
         app_overload();                             /* over 90 % of its time: the app sheds what it can */
