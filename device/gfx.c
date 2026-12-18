@@ -72,6 +72,15 @@ void app_blit_gap(void);
 #else
 #define CV_GAP() ((void)0)
 #endif
+/* APP_BLIT_FILTER (app.h): app_blit_filter(px, n) on a strip's pixels (byte-swapped RGB565, as cv_px holds them) just
+ * before it goes out: the app's last word on the colours (a monochrome screen); the canvas is drawn anew before its next
+ * blit, so changing it in place is fine */
+#ifdef APP_BLIT_FILTER
+void app_blit_filter(uint16_t *px, uint32_t n);
+#define CV_FILTER(p, n) app_blit_filter((p), (n))
+#else
+#define CV_FILTER(p, n) ((void)0)
+#endif
 static void cv_begin(uint32_t w, uint32_t h, uint16_t bg)
 {
     uint32_t i, n;
@@ -101,6 +110,7 @@ static void cv_band(int32_t y0, int32_t h)
 
 static void cv_blit(uint32_t x, uint32_t y)
 {
+    CV_FILTER(cv_px, cv_w * cv_h);
     lcd_blit(x, y, cv_w, cv_h, cv_px);
     CV_GAP();
 }
@@ -108,8 +118,10 @@ static void cv_blit(uint32_t x, uint32_t y)
 /* canvas rows r0 .. cv_h-1 only, to screen row y + r0 */
 static void cv_blit_from(uint32_t x, uint32_t y, uint32_t r0)
 {
-    if (r0 < cv_h)
+    if (r0 < cv_h) {
+        CV_FILTER(cv_px + r0 * cv_w, (cv_h - r0) * cv_w);
         lcd_blit(x, y + r0, cv_w, cv_h - r0, cv_px + r0 * cv_w);
+    }
     CV_GAP();
 }
 
