@@ -34,4 +34,5 @@
   ([seajaysec/fm-static#1](https://github.com/seajaysec/fm-static/issues/1#issuecomment-6410795859)).
 - The idea of running FM-1 firmware in the browser: [Groove OS](https://www.groove-os.com/) by Peter Gombos (no
   code from it).
-- Fonts: Barlow by The Barlow Project Authors and Terminus by Dimitar Toshkov Zhekov (both SIL OFL 1.1).
+- Fonts: Barlow by The Barlow Project Authors, Terminus by Dimitar Toshkov Zhekov, and on the web pages, for Cyrillic,
+  Fira Sans by The Mozilla Foundation and Telefonica S.A. (all SIL OFL 1.1).

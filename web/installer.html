@@ -61,7 +61,7 @@
 <body>
 <main>
   <button type="button" class="lang" id="lang" lang="ja">日本語</button>
-  <h1>Install {{NAME}}</h1>
+  <h1 data-t="title">Install {{NAME}}</h1>
   <p data-t="intro">Connect the FM-1 by USB, then press Install. It works in Chrome or Edge; the browser asks once to allow MIDI: allow it.</p>
   <p data-t="warn">Do not unplug the USB cable while writing.</p>
   <p class="small" data-t="direct"></p>
@@ -126,7 +126,7 @@
 </dialog>
 <footer>
   <p class="small">{{NAME}} is built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (@kurogedelic), <a href="https://hugelton.com" target="_blank" rel="noopener">Hügelton Instruments<span class="sr" data-t="newtab"> (opens in a new tab)</span></a>.{{CREDITS}}<br>
-    Fonts: Barlow Semi Condensed (SIL OFL 1.1). M-VAVE and FM-1 are trademarks of their respective owners.<br>
+    Fonts: Barlow Semi Condensed, its Cyrillic from Fira Sans (SIL OFL 1.1). M-VAVE and FM-1 are trademarks of their respective owners.<br>
     <span data-t="license"></span> <a href="{{REPO}}" target="_blank" rel="noopener">{{REPO_SHORT}}<span class="sr" data-t="newtab"> (opens in a new tab)</span></a></p>
 </footer>
 <script type="module">
@@ -134,6 +134,7 @@
 const $ = (id) => document.getElementById(id);
 const TEXT = {
   ja: {
+    title: "{{NAME}} をインストール",
     intro: "FM-1 を USB で接続し、「インストール」を押してください。Chrome か Edge で使えます。ブラウザが MIDI の使用許可を一度求めるので、許可してください。",
     newtab: "（新しいタブで開きます）", progress: "進行状況", pct: " {n}%",
     warn: "書き込み中は USB を抜かないでください。",
@@ -200,11 +201,80 @@ const TEXT = {
     resnoreturn: "インストール後、FM-1 が応答しませんでした。", reslost: "USB の接続が切れました。",
     resother: "エラーコード ",
   },
+  uk: {
+    title: "Встановлення {{NAME}}",
+    intro: "Підключіть FM-1 через USB і натисніть «Встановити». Працює в Chrome або Edge; браузер один раз попросить дозволу на MIDI — дозвольте.",
+    newtab: " (відкриється в новій вкладці)", progress: "Перебіг", pct: ", {n} відсотків",
+    warn: "Не виймайте USB-кабель під час запису.",
+    install: "Встановити", other: "English",
+    manual: "Назад до {{NAME}}",
+    direct: "Підключайте USB-кабель просто до комп'ютера. Probe чи Transporter не потрібні.",
+    brick: "Якщо FM-1 більше не запускається, Mac може повернути заводську прошивку:",
+    bricklink: "як відновити FM-1, що не запускається (англійською)",
+    back: "Щоб повернутися до офіційної прошивки, скористайтеся кнопкою «Повернути заводську прошивку» нижче або власним оновлювачем M-VAVE, M-UPGRADE (Downloads → PC Software → M-UPGRADE). M-UPGRADE 3.11 знаходить версію з цієї сторінки, але не старіші (пише «A USB MIDI device is present but did not answer»): для них — кнопка нижче.",
+    stockh: "Повернути заводську прошивку",
+    stockwhy: "Записує назад власну прошивку FM-1 від M-VAVE — з {{NAME}} (або з його безпечного режиму, або з іншої прошивки з тим самим входом оновлення) тим самим USB-кабелем. Збережене в {{NAME}} може зникнути.",
+    stock1: "Завантажте прошивку FM-1 від M-VAVE:",
+    stock2: "Виберіть завантажений файл:",
+    stock3: "Підключіть FM-1 через USB і натисніть кнопку нижче.",
+    stockinstall: "Встановити заводську прошивку",
+    stockok: "Це прошивка FM-1 від M-VAVE, контрольна сума збігається. Натисніть кнопку, щоб її встановити.",
+    stockbad: "Це не прошивка FM-1 від M-VAVE. Виберіть файл за посиланням вище.",
+    stockdone: "Готово. FM-1 перезапустився з рідною прошивкою.",
+    nomidi: "Цей браузер так не вміє. Відкрийте сторінку в Chrome або Edge.", loadfail: "Не вдалося завантажити: ",
+    start: "Починаємо", verify: "Перевірка", loader: "Перехід у режим оновлення", write: "Запис",
+    reboot: "Перезапуск", done: "Готово", stopped: "Зупинилося. Перепідключіть USB-кабель і натисніть «Встановити» ще раз.",
+    error: "Помилка: ",
+    denied: "Доступ до MIDI (SysEx) не дозволено. Дозвольте MIDI в налаштуваннях сайту (адресний рядок) і натисніть «Встановити» ще раз.",
+    notfound: "FM-1 не знайдено. Перевірте USB-кабель (потрібен кабель для даних), закрийте інші застосунки й вкладки, що використовують MIDI (інсталятор чи редактор іншої прошивки), і натисніть «Встановити» ще раз. Якщо на FM-1 інша прошивка, залиште її запущеною як є: режим оновлення не потрібен.",
+    model: "Підключений пристрій — не FM-1.",
+    lost: "USB-з'єднання обірвалося. Перепідключіть кабель і натисніть «Встановити» ще раз.",
+    noloader: "FM-1 у режимі оновлення не знайдено. Перепідключіть USB-кабель і натисніть «Встановити» ще раз (він лишається в режимі оновлення, доки все не закінчиться).",
+    noreturn: "FM-1 не повернувся. Вимкніть і ввімкніть його.",
+    mismatch: "Записано, але FM-1 повідомляє іншу версію: ",
+    badpkg: "Файл для встановлення пошкоджено. Перезавантажте сторінку.",
+    foreign: "FM-1 чекає в режимі оновлення власної прошивки M-VAVE, яка може розкладати образ інакше, тож нічого не записано. Завершіть те оновлення оновлювачем M-VAVE або спершу поверніть заводську прошивку («Повернути заводську прошивку»). FM-1 повідомляє: ",
+    leave: "Іде запис. Не закривайте сторінку.",
+    license: "{{LICENSE}}, без гарантій. Код:",
+    reporth: "Повідомити про проблему",
+    reportwhy: "Якщо FM-1 зависнув або впав, не вимикайте його: підключіть через USB і натисніть кнопку нижче. Запис про збій переживає перезапуск, але не вимкнення. Скопіюйте те, що з'явиться, і надішліть разом з описом, що ви робили.",
+    reportread: "Прочитати звіт про збій", reportcopy: "Копіювати", reportlabel: "Звіт про збій",
+    reportwait: "Читаю…", reportnone: "Немає відповіді. Перевірте, що на FM-1 працює {{NAME}}.",
+    reportok: "Прочитано. Скопіюйте й надішліть.", reportcopied: "Скопійовано.",
+    mboot: "Також встановити m-bootloader: утримуйте PLAY під час увімкнення — меню відновлення, REC — режим оновлення, навіть коли прошивка не запускається.",
+    mbootwhy: "Відкритий завантажувач від Julius Vitkauskas (MIT). Замінює завантажувач M-VAVE і лишається після оновлень прошивки; «Повернути заводську прошивку» ставить назад завантажувач M-VAVE.",
+    confirmh: "Перед встановленням",
+    confirm1: "Під час запису на екрані FM-1 буде UPDATING і смужка, або він лишиться темним. Не виймайте USB-кабель і не вимикайте FM-1, доки ця сторінка не напише «Готово». Це може тривати кілька хвилин.",
+    confirmboot: "m-bootloader записується після прошивки: для нього FM-1 перезапуститься ще раз.",
+    bakh: "Спершу резервна копія.", confirmbak: "Встановлення може стерти те, що зберіг {{NAME}}.",
+    bakok: "Я зробив копію, або зберігати нічого.",
+    backuplink: "Резервна копія {{NAME}}", confirmgo: "Встановити", confirmcancel: "Скасувати",
+    bootstart: "Встановлюю m-bootloader", bootwrite: "Встановлюю m-bootloader: FM-1 перезапуститься сам",
+    bootdone: "Готово, з m-bootloader",
+    bootrefused: "{{NAME}} встановлено, але m-bootloader — ні: більше нічого не змінено.",
+    stockdamaged: "Файл пошкоджено. Завантажте його ще раз.",
+    stockunknown: "Це прошивка FM-1 від M-VAVE, версія, для якої ця сторінка не має контрольної суми. FM-1 перевірить її ще раз перед записом. Натисніть кнопку, щоб її встановити.",
+    stockmodified: "Це не файл M-VAVE: він називає себе версією, чию контрольну суму ця сторінка знає, але сума інша. Завантажте його ще раз за посиланням вище.",
+    pickh: "FM-1 під іншою назвою?",
+    pickwhy: "Комп'ютер може показувати порт FM-1 під назвою іншого пристрою (Mac запам'ятовує назви за USB-гніздом). Сама сторінка опитує лише порти зі звичними для FM-1 назвами. Якщо ваш FM-1 є в цьому списку, натисніть на ньому «Спробувати».",
+    tryport: "Спробувати", pickwait: "Питаю…", pickempty: "Інших MIDI-портів немає.",
+    picknone: "Жоден FM-1 не відповів на {port}.",
+    pickok: "Знайдено {id} на {port}. Цей браузер його запам'ятає. Натисніть кнопку ще раз.",
+    res: "Запис {{RES_UK}}", resdone: "Готово, з записом {{RES_UK}}.",
+    resfail: "{{NAME}} встановлено й працює, але без {{RES_UK}}, доки не встановите ще раз. Не записано: ",
+    res2: "передача зупинилася.", res7: "FM-1 не зміг стерти пам'ять.", res8: "FM-1 не зміг записати пам'ять.",
+    res10: "FM-1 грає. Зупиніть його й встановіть ще раз.", res20: "файл {{RES_UK}} — для іншої збірки {{NAME}}.",
+    res21: "FM-1 ще переносить збережене. Вимкніть і ввімкніть його, тоді встановіть ще раз.",
+    res22: "записане не пройшло перевірки.", resload: "файл {{RES_UK}} не завантажився. Перезавантажте сторінку.",
+    resnoreturn: "FM-1 не відповів після оновлення.", reslost: "USB-з'єднання обірвалося.",
+    resother: "код помилки ",
+  },
   en: {
+    title: "Install {{NAME}}",
     intro: "Connect the FM-1 by USB, then press Install. It works in Chrome or Edge; the browser asks once to allow MIDI: allow it.",
     newtab: " (opens in a new tab)", progress: "Progress", pct: ", {n} percent",
     warn: "Do not unplug the USB cable while writing.",
-    install: "Install", other: "日本語",
+    install: "Install", other: "",
     manual: "Back to {{NAME}}",
     direct: "Connect the USB cable directly to the computer. No probe or Transporter is needed.",
     brick: "If the FM-1 no longer starts, a Mac can put the stock firmware back:",
@@ -268,7 +338,11 @@ const TEXT = {
     resother: "error code ",
   },
 };
-let lang = "en";                                 /* English first; 日本語 is a click away */
+/* English first, the other language a click away: 日本語, or the firmware's own (fm1.toml site_language, "uk") */
+const LANG2 = TEXT["{{LANG2}}"] ? "{{LANG2}}" : "ja";
+const LANG_NAME = { ja: "日本語", uk: "Українська" };
+TEXT.en.other = LANG_NAME[LANG2];
+let lang = "en";
 const t = (k) => TEXT[lang][k];
 /* what happens goes to two regions: #status (polite) the steps and the progress, #alert a failure */
 const FAILS = new Set(["nomidi", "loadfail", "stopped", "error", "denied", "notfound", "model", "lost", "noloader",
@@ -286,10 +360,11 @@ function applyLang() {
   document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = t(e.dataset.t); });
   document.querySelectorAll("[data-t-label]").forEach((e) => { e.setAttribute("aria-label", t(e.dataset.tLabel)); });
   $("lang").textContent = t("other");
-  $("lang").lang = lang === "ja" ? "en" : "ja";            /* the button names the other language, in it */
+  $("lang").lang = lang === LANG2 ? "en" : LANG2;          /* the button names the other language, in it */
   show();
 }
-$("lang").addEventListener("click", () => { lang = lang === "ja" ? "en" : "ja"; applyLang(); });
+$("lang").addEventListener("click", () => { lang = lang === LANG2 ? "en" : LANG2; applyLang(); });
+if (LANG2 !== "ja" && (navigator.languages || []).some((l) => l.toLowerCase().startsWith(LANG2))) lang = LANG2;
 applyLang();
 const sayK = (k, arg = "") => { lastKey = k; lastArg = arg; lastPct = null; show(); };
 /* a step with its share done: said when the step changes, then every 10 percent or 2 seconds at most */

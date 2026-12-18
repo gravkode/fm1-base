@@ -5,7 +5,8 @@
 """Make a firmware's site (GitHub Pages) from its app directory and a release package:
 
   index.html                  the front page (APP_DIR/site/landing.md, with {{VERSION}} and {{PKG}} filled in; its
-                              images from APP_DIR/site/img)
+                              images from APP_DIR/site/img); or the app's own page, APP_DIR/site/index.html, as it is
+                              but for {{VERSION}} and {{PKG}}, when it has one (a designed page in place of the text)
   install/index.html          the web installer (web/installer.html, with fm1ports.js, fm1pkg.js, fm1ota.js and the
                               package's metadata inlined; Chrome or Edge, Web MIDI)
   manual/index.html, img/     the manual (APP_DIR/docs/MANUAL.md, its images from APP_DIR/docs/img), if there is one
@@ -178,6 +179,8 @@ def main(app, pkg, version, out):
     credits = conf.get("credits", "")
     for key, val in (("RES", conf.get("resources_what", "{{NAME}}'s data")),   # (fm1.toml: what the resource
                      ("RES_JA", conf.get("resources_what_ja", "{{NAME}} のデータ")),   # region holds, in the page's words)
+                     ("RES_UK", conf.get("resources_what_uk", "даних {{NAME}}")),
+                     ("LANG2", conf.get("site_language", "ja")),    # (the installer's second language: ja, or uk)
                      ("NAME", conf["name"]), ("REPO", repo), ("REPO_SHORT", re.sub(r"^https?://", "", repo)),
                      ("LICENSE", conf.get("licence", "MPL-2.0")), ("CREDITS", " " + credits if credits else "")):
         html = html.replace("{{" + key + "}}", val)
@@ -188,13 +191,18 @@ def main(app, pkg, version, out):
                                                 .replace("/*APP*/", app_js), encoding="utf-8")
     # the front page and the manual (complete pages, their images beside them)
     landing = app / "site" / "landing.md"
-    if not landing.exists():
-        raise SystemExit(f"no {landing}: the site's front page")
-    filled = out / "_landing.md"                    # the version and the package's file name, known only now
-    filled.write_text(landing.read_text(encoding="utf-8").replace("{{VERSION}}", version).replace("{{PKG}}", name),
-                      encoding="utf-8")
-    page(filled, out / "index.html", conf, True)
-    filled.unlink()
+    own = app / "site" / "index.html"               # (an app's own front page, as it is: the version and the package)
+    if own.exists():
+        (out / "index.html").write_text(own.read_text(encoding="utf-8").replace("{{VERSION}}", version)
+                                        .replace("{{PKG}}", name), encoding="utf-8")
+    else:
+        if not landing.exists():
+            raise SystemExit(f"no {landing}: the site's front page")
+        filled = out / "_landing.md"                # the version and the package's file name, known only now
+        filled.write_text(landing.read_text(encoding="utf-8").replace("{{VERSION}}", version).replace("{{PKG}}", name),
+                          encoding="utf-8")
+        page(filled, out / "index.html", conf, True)
+        filled.unlink()
     if (app / "site" / "img").is_dir():
         shutil.copytree(app / "site" / "img", out / "img")
     manual = app / "docs" / "MANUAL.md"

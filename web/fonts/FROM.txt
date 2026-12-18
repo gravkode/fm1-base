@@ -9,3 +9,16 @@ sha256
 6850e108c9e552f6f6e5fbce8aabee3eea301936a9198fb470626beda8c203c0  BarlowSemiCondensed-600.woff2  https://fonts.gstatic.com/s/barlowsemicondensed/v16/wlpigxjLBV1hqnzfr-F8sEYMB0Yybp0mudRfp66_B2slqZ6GfQ.woff2
 bc8aadf92982fed8deaee6118c0c301fe3c0cf2890d168c6881de95bf80abcf7  BarlowSemiCondensed-700.woff2  https://fonts.gstatic.com/s/barlowsemicondensed/v16/wlpigxjLBV1hqnzfr-F8sEYMB0Yybp0mudRfw6-_B2slqZ6GfQ.woff2
 186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f  OFL.txt
+
+Fira Sans and Fira Sans Condensed (The Mozilla Foundation and Telefonica S.A.), SIL Open Font License 1.1
+(OFL-FiraSans.txt), for the Cyrillic letters (fonts.css serves them under Barlow's names, by unicode-range).
+Cyrillic subset, woff2, the weights matching Barlow's (Fira Sans 400, 600; Fira Sans Condensed 600, 700): the files
+Google Fonts serves (css2?family=Fira+Sans:wght@400;600&family=Fira+Sans+Condensed:wght@600;700), fetched 2026-12-17;
+OFL-FiraSans.txt from https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/OFL.txt. Unmodified.
+
+sha256
+09983c6cab069917897596945713d695a3c682d0d81896f80ca2c4c792852f4e  FiraSans-400-cyrillic.woff2           https://fonts.gstatic.com/s/firasans/v18/va9E4kDNxMZdWfMOD5Vvk4jLazX3dGTP.woff2
+df1ce94b652f2df08ca6cbf0f89483316f01489bf9aa4ae49089d5f8fe3e0eca  FiraSans-600-cyrillic.woff2           https://fonts.gstatic.com/s/firasans/v18/va9B4kDNxMZdWfMOD5VnSKzeQhf6Xl7Gl3LX.woff2
+a8a1c1f29ef94033ed4c922caa9848b9449d15e4ebf70db89d3e9a374655b951  FiraSansCondensed-600-cyrillic.woff2  https://fonts.gstatic.com/s/firasanscondensed/v11/wEOsEADFm8hSaQTFG18FErVhsC9x-tarWSnJuMB0cjRYhY8XEA.woff2
+9647b147e6a399caac0940e29bfd5a025ba7a2f514c3e0ea06ca9956f96f8892  FiraSansCondensed-700-cyrillic.woff2  https://fonts.gstatic.com/s/firasanscondensed/v11/wEOsEADFm8hSaQTFG18FErVhsC9x-tarWU3IuMB0cjRYhY8XEA.woff2
+8f24842e9174beda18a556c2ae7d54f5dc444340c19a3a9ef77e23bca366adbd  OFL-FiraSans.txt

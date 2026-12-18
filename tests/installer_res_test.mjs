@@ -128,6 +128,8 @@ const run = async (dev, region = file) => {
   const TEXT = new Function(`return ${src}`)();
   const en = Object.keys(TEXT.en), ja = Object.keys(TEXT.ja);
   check(en.length === ja.length && en.every((k) => k in TEXT.ja), "the installer's words: the same keys in en and ja");
+  const uk = Object.keys(TEXT.uk);
+  check(en.length === uk.length && en.every((k) => k in TEXT.uk), "the installer's words: the same keys in en and uk");
   check(["res", "resdone", "resfail", "res2", "res7", "res8", "res10", "res20", "res21", "res22", "resload", "resnoreturn",
          "reslost", "resother"].every((k) => k in TEXT.en), "the resource step's words");
 }
