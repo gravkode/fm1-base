@@ -4,8 +4,16 @@
 """A firmware's Markdown (docs/MANUAL.md, site/landing.md) -> a page of its site. tools/make_site.py runs it.
 
   tools/manual_html.py IN.md OUT.html --name NAME [--repo URL] [--tagline TEXT] [--home] [--fragment]
+                       [--lang uk --depth 2 --img-prefix ../] [--other LANG HREF LABEL]
 
 --home: the site's front page (at the root; its title is the firmware's name), else the manual (in manual/).
+
+A manual in another language (docs/MANUAL.uk.md, in manual/uk/): --lang its code (the page's own words: the header,
+the contents, the labels), --depth how far below the site's root it is, --img-prefix before its images' paths (its
+images are the English manual's, in manual/img). --other: a link in the header to the same manual in the other
+language (its code, where it is, the link's text). The choice is kept (localStorage NAME-lang, as the front page
+keeps it), and the English page, opened with the other language chosen (or, nothing chosen, among the browser's), goes
+on to it.
 
 --fragment writes the page without its <!doctype>/<html>/<head>/<body> wrapper (for hosts that
 add their own); the default is a complete document that opens in any browser.
@@ -14,6 +22,7 @@ Handles what the manual uses: headings, paragraphs, **bold**, `code`, lists, tab
 code, rules, and the contents list (linked to the sections by number)."""
 import base64
 import html
+import json
 import re
 import sys
 from pathlib import Path
@@ -73,6 +82,7 @@ td:first-child { white-space: nowrap; }
 .site nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .92rem; }
 .site nav a { color: var(--ink); text-underline-offset: 3px; }
 .site nav a[aria-current] { text-decoration: none; color: var(--hot-ink); }
+.site nav a.lang { font-weight: 700; letter-spacing: .06em; }
 a.home { color: inherit; text-decoration: none; }
 a.home:hover { background: none; color: var(--hot-ink); }
 main > a.home { display: inline-block; font-size: .9rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
@@ -110,26 +120,51 @@ def inline(t):
 
 def slug(title):
     m = re.match(r"(\d+)\.", title)
-    return f"s{m.group(1)}" if m else re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return f"s{m.group(1)}" if m else re.sub(r"[\W_]+", "-", title.lower()).strip("-")   # (letters of any script)
 
 
 NAME, REPO, TAGLINE = "FM-1", "", ""                 # the firmware's (--name, --repo, --tagline)
 HOME = False                                          # --home: the front page, at the site's root
+LANG, DEPTH, IMG_PREFIX, OTHER = "en", None, "", None   # --lang, --depth, --img-prefix, --other (LANG, HREF, LABEL)
+WORDS = {                                             # the page's own words, by --lang
+    "en": {"manual": "Manual", "contents": "Contents", "emu": "Emulator", "install": "Install", "source": "Source",
+           "skip": "Skip to content", "table": "Table", "command": "Command", "the_manual": "The manual",
+           "for": "for {name}, a firmware for the M-VAVE FM-1."},
+    "uk": {"manual": "Посібник", "contents": "Зміст", "emu": "Емулятор", "install": "Встановлення", "source": "Код",
+           "skip": "До змісту", "table": "Таблиця", "command": "Команда", "the_manual": "Посібник",
+           "for": "до {name}, прошивки для M-VAVE FM-1."},
+}
+W = lambda k: WORDS.get(LANG, WORDS["en"])[k]
 IMG_BASE = SRC / "docs"                               # the Markdown's directory: its images are relative to it
 EMBED = False                                         # --fragment: images as data URIs
 
 
-def site_header():
-    """the site's header: home, then the pages; links relative to the page (the root, or manual/)"""
-    up = "" if HOME else "../"
-    links = [(up + "emu/", "Emulator", False), (up + "install/", "Install", False), (up + "manual/", "Manual", not HOME)]
+def site_header(name=None):
+    """the site's header: home (the firmware's name, or the title's spelling of it), then the pages; links relative
+    to the page (the root, or manual/)"""
+    up = "../" * (DEPTH if DEPTH is not None else 0 if HOME else 1)
+    manual = up + "manual/" + ("" if LANG == "en" else LANG + "/")
+    links = [(up + "emu/", W("emu"), False), (up + "install/", W("install"), False), (manual, W("manual"), not HOME)]
     if REPO:
-        links.append((REPO, "Source", False))
+        links.append((REPO, W("source"), False))
     current = ' aria-current="page"'
     nav = "".join(f'<a href="{h}"{current if here else ""}>{t}</a>' for h, t, here in links)
-    home = f'<a class="home" href="{up or "./"}"{current if HOME else ""}>{html.escape(NAME)}</a>'
+    if OTHER:                                       # the same page in the other language
+        other, href, label = OTHER
+        nav += f'<a class="lang" href="{href}" lang="{other}" hreflang="{other}" data-lang="{other}">{html.escape(label)}</a>'
+    home = f'<a class="home" href="{up or "./"}"{current if HOME else ""}>{html.escape(name or NAME)}</a>'
     return f'<header class="site">{home}<nav>{nav}</nav></header>'
 
+
+
+def png_width(path):
+    """a PNG's width from its header (0: not a PNG, or not there)"""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(24)
+    except OSError:
+        return 0
+    return int.from_bytes(head[16:20], "big") if head[:8] == b"\x89PNG\r\n\x1a\n" else 0
 
 
 def figure(alt, src, caption=None):
@@ -141,8 +176,9 @@ def figure(alt, src, caption=None):
         mime = "image/svg+xml" if src.endswith(".svg") else "image/png"
         url = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
     else:
-        url = src
-    cls = "wide" if src.endswith(".svg") else "shot"
+        url = IMG_PREFIX + src
+    cls = "wide" if src.endswith(".svg") or png_width(path) > 600 else "shot"   # (a drawing, not a screenshot: the
+                                                                                # page's width, smooth)
     return (f'<figure class="{cls}"><img src="{url}" alt="{html.escape(alt)}" loading="lazy">'
             f"<figcaption>{inline(caption)}</figcaption></figure>")
 
@@ -162,7 +198,7 @@ def convert(md):
             j = i + 1
             while j < len(lines) and not lines[j].startswith("```"):
                 j += 1
-            label = html.escape(f"Command{': ' + where if where else ''}", quote=True)
+            label = html.escape(f"{W('command')}{': ' + where if where else ''}", quote=True)
             out.append(f'<pre tabindex="0" role="region" aria-label="{label}"><code>' + html.escape("\n".join(lines[i + 1:j]), quote=False) + "</code></pre>")
             i = j + 1
             continue
@@ -194,18 +230,18 @@ def convert(md):
             continue
         if ln.startswith("# "):                         # the title; the site's own a way home (the site's root)
             t = ln[2:].strip()
-            if t == NAME:                               # the site's header (home, the other pages), then the title
-                out.append(site_header())
-                out.append(f'<h1>{html.escape(NAME)}</h1>' if HOME else '<h1>Manual</h1>')
+            if t.lower() == NAME.lower():               # the site's header (home, the other pages), then the title
+                out.append(site_header(t))              # (TERYKONS in fm1.toml, Terykons in the manual: the manual's)
+                out.append(f'<h1>{html.escape(NAME)}</h1>' if HOME else f'<h1>{W("manual")}</h1>')
             else:
                 out.append(f'<a class="home" href="../">{NAME}</a>\n<h1>{inline(t)}</h1>')
         elif ln.startswith("## "):
             t = ln[3:].strip()
             where = plain(t)
             m = re.match(r"(\d+)\. (.+)", t)
-            if t == "Contents":
+            if t in ("Contents", W("contents")):
                 contents = True
-                out.append('<nav class="contents" aria-label="Contents"><h2 id="contents">Contents</h2>')
+                out.append(f'<nav class="contents" aria-label="{W("contents")}"><h2 id="contents">{W("contents")}</h2>')
             elif m:
                 out.append(f'<h2 id="s{m.group(1)}"><span class="num">{m.group(1)}</span>{inline(m.group(2))}</h2>')
             else:
@@ -224,7 +260,7 @@ def convert(md):
                 rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
                 i += 1
             head, body = rows[0], [r for r in rows[1:] if not set("".join(r)) <= set("-: ")]
-            label = html.escape(f"Table{': ' + where if where else ''} ({', '.join(plain(c) for c in head)})", quote=True)
+            label = html.escape(f"{W('table')}{': ' + where if where else ''} ({', '.join(plain(c) for c in head)})", quote=True)
             out.append(f'<div class="table" tabindex="0" role="region" aria-label="{label}"><table><thead><tr>' + "".join(f"<th>{inline(c)}</th>" for c in head) +
                        "</tr></thead><tbody>" + "".join("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in r) + "</tr>"
                                                          for r in body) + "</tbody></table></div>")
@@ -263,7 +299,7 @@ def convert(md):
 
 def main():
     import argparse
-    global EMBED, NAME, REPO, TAGLINE, HOME, IMG_BASE
+    global EMBED, NAME, REPO, TAGLINE, HOME, IMG_BASE, LANG, DEPTH, IMG_PREFIX, OTHER
     ap = argparse.ArgumentParser()
     ap.add_argument("src", type=Path)
     ap.add_argument("dst", type=Path)
@@ -272,20 +308,27 @@ def main():
     ap.add_argument("--tagline", default="")
     ap.add_argument("--home", action="store_true")
     ap.add_argument("--fragment", action="store_true")
+    ap.add_argument("--lang", default="en")              # (a language WORDS lacks: its words in English)
+    ap.add_argument("--depth", type=int)
+    ap.add_argument("--img-prefix", default="")
+    ap.add_argument("--other", nargs=3, metavar=("LANG", "HREF", "LABEL"))
     a = ap.parse_args()
     NAME, REPO, TAGLINE, HOME, EMBED = a.name, a.repo, a.tagline, a.home, a.fragment
+    LANG, DEPTH, IMG_PREFIX, OTHER = a.lang, a.depth, a.img_prefix, a.other
     fragment = a.fragment
     src, dst = a.src, a.dst
     IMG_BASE = src.parent
     md = src.read_text()
     h1 = re.search(r"^# (.+)$", md, re.M)
+    mine = None                                       # (the manual's own spelling of the name)
     if HOME:
         title, what = (f"{NAME} · {TAGLINE}" if TAGLINE else NAME), f"{NAME}{', ' + TAGLINE if TAGLINE else ''}"
     else:
-        title, what = (f"Manual · {NAME}", "The manual") if not h1 or h1.group(1) == NAME else (f"{NAME}: {h1.group(1)}", h1.group(1))
+        mine = h1.group(1).strip() if h1 and h1.group(1).strip().lower() == NAME.lower() else None
+        title, what = (f"{W('manual')} · {mine or NAME}", W("the_manual")) if not h1 or mine else (f"{NAME}: {h1.group(1)}", h1.group(1))
     body = convert(md)
     page = (f"<title>{html.escape(title)}</title>\n"
-            f'<meta name="description" content="{html.escape(what)} for {html.escape(NAME)}, a firmware for the M-VAVE FM-1.">\n'
+            f'<meta name="description" content="{html.escape(what)} {html.escape(W("for").format(name=mine or NAME))}">\n'
             f"<style>{CSS}</style>\n<main id=\"content\" tabindex=\"-1\">\n{body}\n</main>\n")
     if not fragment:
         head, _, rest = page.partition('<main id="content" tabindex="-1">')
@@ -293,10 +336,21 @@ def main():
         m = re.match(r'\s*(<header class="site">.*?</header>)\n', rest)
         if m:
             site, rest = m.group(1) + "\n", rest[m.end():]
-        page = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-                '<meta name="viewport" content="width=device-width, initial-scale=1">\n' + head +
-                '</head>\n<body>\n<a class="skip" href="#content">Skip to content</a>\n<div class="page">\n' + site +
-                '<main id="content" tabindex="-1">' + rest.rstrip() + "\n</div>\n</body>\n</html>\n")
+        go, keep = "", ""
+        if OTHER:                                     # (the language chosen: kept, and the English page goes on)
+            key = json.dumps(NAME.lower() + "-lang")
+            keep = ("<script>document.querySelectorAll('a[data-lang]').forEach(function (a) { a.addEventListener('click', "
+                    f"function () {{ try {{ localStorage.setItem({key}, a.dataset.lang); }} catch (e) {{}} }}); }});</script>\n")
+            if LANG == "en":
+                other, href = json.dumps(OTHER[0]), json.dumps(OTHER[1])
+                go = (f"<script>(function () {{ var l = null; try {{ l = localStorage.getItem({key}); }} catch (e) {{}}\n"
+                      f"  if (!l) l = (navigator.languages || [navigator.language || '']).some(function (x) {{ "
+                      f"return (x || '').toLowerCase().split('-')[0] === {other}; }}) ? {other} : 'en';\n"
+                      f"  if (l === {other}) location.replace({href} + location.hash); }})();</script>\n")
+        page = (f'<!doctype html>\n<html lang="{LANG}">\n<head>\n<meta charset="utf-8">\n'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">\n' + go + head +
+                f'</head>\n<body>\n<a class="skip" href="#content">{W("skip")}</a>\n<div class="page">\n' + site +
+                '<main id="content" tabindex="-1">' + rest.rstrip() + "\n</div>\n" + keep + "</body>\n</html>\n")
     dst.write_text(page)
     print(f"{dst}: {len(page)} bytes")
 

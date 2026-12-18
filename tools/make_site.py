@@ -10,6 +10,8 @@
   install/index.html          the web installer (web/installer.html, with fm1ports.js, fm1pkg.js, fm1ota.js and the
                               package's metadata inlined; Chrome or Edge, Web MIDI)
   manual/index.html, img/     the manual (APP_DIR/docs/MANUAL.md, its images from APP_DIR/docs/img), if there is one
+  manual/LANG/index.html      the manual in the site's second language (fm1.toml site_language: APP_DIR/docs/
+                              MANUAL.LANG.md, the same images), if there is one; each links to the other
   emu/                        the firmware in the browser (APP_DIR/build/emu: tools/build.py APP_DIR --web)
   words/                      the screen reader's words files (APP_DIR/web/words), every one ever made
   fonts/                      Barlow (SIL OFL), which emu/, mirror/ and backup/ load as ../fonts/fonts.css
@@ -121,10 +123,13 @@ def tool_pages(app, conf=None, values=None):
     return out
 
 
-def page(md, dst, conf, home):
+def page(md, dst, conf, home, more=()):
     args = [sys.executable, str(SRC / "tools" / "manual_html.py"), str(md), str(dst), "--name", conf["name"],
             "--repo", conf.get("repo", ""), "--tagline", conf.get("tagline", "")]
-    subprocess.run(args + (["--home"] if home else []), check=True, capture_output=True)
+    subprocess.run(args + (["--home"] if home else []) + list(more), check=True, capture_output=True)
+
+
+LANG_LABEL = {"uk": "УКР", "ja": "日本語"}         # the link to a manual in that language, in it
 
 
 def main(app, pkg, version, out):
@@ -206,9 +211,18 @@ def main(app, pkg, version, out):
     if (app / "site" / "img").is_dir():
         shutil.copytree(app / "site" / "img", out / "img")
     manual = app / "docs" / "MANUAL.md"
+    lang2 = conf.get("site_language")
+    manual2 = app / "docs" / f"MANUAL.{lang2}.md" if lang2 else None
     if manual.exists():
         (out / "manual").mkdir()
-        page(manual, out / "manual" / "index.html", conf, False)
+        if manual2 and manual2.exists():            # (two languages: each links to the other)
+            (out / "manual" / lang2).mkdir()
+            page(manual, out / "manual" / "index.html", conf, False,
+                 ["--other", lang2, f"{lang2}/", LANG_LABEL.get(lang2, lang2.upper())])
+            page(manual2, out / "manual" / lang2 / "index.html", conf, False,
+                 ["--lang", lang2, "--depth", "2", "--img-prefix", "../", "--other", "en", "../", "EN"])
+        else:
+            page(manual, out / "manual" / "index.html", conf, False)
         if (app / "docs" / "img").is_dir():
             shutil.copytree(app / "docs" / "img", out / "manual" / "img")
     shutil.copytree(emu, out / "emu")
@@ -220,7 +234,7 @@ def main(app, pkg, version, out):
         (out / p).parent.mkdir(parents=True, exist_ok=True)
         (out / p).write_text(h, encoding="utf-8")
     (out / ".nojekyll").write_text("")
-    print(f"site: {out}: index.html, install/ ({product}), {'manual/, ' if manual.exists() else ''}emu/, words/, "
+    print(f"site: {out}: index.html, install/ ({product}), {('manual/, ' + (f'manual/{lang2}/, ' if manual2 and manual2.exists() else '')) if manual.exists() else ''}emu/, words/, "
           f"{''.join(d + '/, ' for d in dict.fromkeys(p.split('/')[0] for p in tools if '/' in p))}firmware/{name} ({len(raw)} B)"
           f"{f', firmware/{res_name}' if res_src.exists() else ''}")
 
