@@ -1603,8 +1603,10 @@ def build_app():
         for f, o in o2_units:
             ir_pass(o.with_suffix(".ll"), o.with_suffix(".pass.ll"), os.path.relpath(f, APP))
         opt = [f for f in flags if not f.startswith(("-I", "-D", "-W"))]
+        o2_cg = [f for f in CONF.get("o2_cflags", []) if f.startswith("-f")]   # (the o2 units' own code generation
+        # flags: -fdata-sections decides what the link may drop, and the IR does not carry it)
         cg = [("cc", *opt, "-c", OUT / "unity.pass.ll", "-o", OUT / "unity.o"),
-              *[("cc", *o2_level(opt, f, os_units), "-c", o.with_suffix(".pass.ll"), "-o", o)
+              *[("cc", *o2_level(opt, f, os_units), *o2_cg, "-c", o.with_suffix(".pass.ll"), "-o", o)
                 for f, o in o2_units]]
         if os.environ.get("FM1B_OPT_IR") == "1" or CONF.get("stack_check"):   # each unit's IR as its code is made from it (the optimiser's
             # output, the backend's input: tools/stack_depth.py resolves the indirect calls on it)
