@@ -66,6 +66,9 @@ ok(mix({**a, "usb_audio_in_channels": 8}) != mix(a), "another channel count: ano
 ok(mix({**a, "id_prefix": "FM-1_7"}) != mix(a), "another id_prefix: another digest")
 ok(mix({"usb_audio_out_feedback": True}) == mix({"usb_audio_out_feedback": True, "id_prefix": "FM-1_0"}),
    "no id_prefix is the default FM-1_0")
+ok(mix({**a, "id_prefix": "FM-1_879", "usb_serial_id": "FM-1_0"}) == mix(a),
+   "usb_serial_id over id_prefix: a new identity keeps the old serial")
+ok(mix({**a, "usb_serial_id": "FM-1_7"}) == mix({**a, "id_prefix": "FM-1_7"}), "usb_serial_id is mixed as id_prefix would be")
 ok(mix({**a, "usb_audio_mem": "app", "usb_product": "z"}) == mix(a), "keys that change no descriptor leave it")
 ok(mix({"usb_audio_split": True, "usb_audio_in_name": "A In"}) != mix({"usb_audio_split": True}), "a name changes it")
 ok(mix({"usb_audio_split": True, "usb_audio_in_name": "A In"}) != mix({"usb_audio_split": True, "usb_audio_out_name": "A In"}),

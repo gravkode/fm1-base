@@ -27,6 +27,8 @@ APP_DIR holds the app (app.h, app.c, its sources) and its fm1.toml:
                              sees a new device when the descriptors change; with all at their defaults, the chip's alone as before
                              That is only with usb_serial = true: a firmware that turns on a USB audio option without it still
                              shows Windows the same device (build.py prints a note for it, usb_serial_note, and changes nothing)
+  usb_serial_id = "FM-1_7"   the identity mixed into that digest instead of id_prefix: a firmware that takes a new identity
+                             keeps its USB serial with its old one there, so computers keep it as the same device
   usb_name_fn = "fn"         the name of the app's function `const char *fn(void)` the USB product name is asked of each time a
                              host reads it (FELUCCA_USB_NAME_FN; usb_product is the fallback, the audio devices' names follow it
                              unless usb_audio_in_name / usb_audio_out_name are set): a name with something of this FM-1 in it
@@ -1363,7 +1365,8 @@ def usb_serial_mix(conf):
     on = {k: (int(v) if isinstance(v, bool) else v) for k, v in on.items()}
     if not on:
         return None
-    text = json.dumps({"id_prefix": conf.get("id_prefix", "FM-1_0"), "usb": on}, sort_keys=True, separators=(",", ":"))
+    ident = conf.get("usb_serial_id", conf.get("id_prefix", "FM-1_0"))   # (usb_serial_id: a firmware that took a new
+    text = json.dumps({"id_prefix": ident, "usb": on}, sort_keys=True, separators=(",", ":"))   # identity keeps its serial)
     return hashlib.sha256(("fm1-usb-serial-1:" + text).encode()).hexdigest()[:24].upper()
 
 

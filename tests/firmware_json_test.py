@@ -203,6 +203,9 @@ with tempfile.TemporaryDirectory() as tmp:
     app.mkdir(parents=True)
     ok(F.repo_root(app) == repo.resolve() and F.repo_root(ROOT / "template") == (ROOT / "template").resolve(),
        "the repository's root: app/'s parent; the template's own folder")
+    (repo / "synth").mkdir()
+    ok(F.repo_root(repo / "synth", repo / "base") == repo.resolve() and F.repo_root(repo / "synth") == (repo / "synth").resolve(),
+       "an app folder of another name beside fm1-base as base/: the repository's root is their parent")
     png(repo / "docs" / "good.png", 240, 240)
     png(repo / "docs" / "wide.png", 480, 240)
     png(repo / "docs" / "small.png", 120, 120)

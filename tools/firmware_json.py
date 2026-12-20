@@ -151,10 +151,10 @@ def require(conf, release, toml="fm1.toml", app_dir=None):
 
 
 def repo_root(app_dir, src=SRC):
-    """the firmware's repository: the parent of an APP_DIR named app (fm1-ctl/app), else APP_DIR itself (fm1-base's
-    template)"""
-    app = Path(app_dir).resolve()
-    return app.parent if app.name == "app" and app.parent != Path(src).resolve() else app
+    """the firmware's repository: the parent of an APP_DIR named app (fm1-ctl/app) or of one beside fm1-base as its
+    submodule (terykons/ next to base/ in gravkode-fm1), else APP_DIR itself (fm1-base's template)"""
+    app, base = Path(app_dir).resolve(), Path(src).resolve()
+    return app.parent if (app.name == "app" or base.parent == app.parent) and app.parent != base else app
 
 
 def screenshot_path(conf):
