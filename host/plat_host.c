@@ -1869,6 +1869,10 @@ static int host_sd_state;
 static uint32_t host_sd_n;
 static uint8_t host_sd_out;                     /* "sd out": taken out while started */
 static uint32_t host_sd_reads, host_sd_writes;  /* blocks, since the start (expect sd_reads, sd_writes) */
+#ifdef PLAT_WEB
+static uint8_t *web_sd;                         /* the browser's card: a FAT volume in memory (emu_web.c web_card_new) */
+static uint32_t web_sd_n;
+#endif
 #if FM1B_USB_DRIVE
 /* a USB drive (fm1.toml usb_drive; plat_drive_*): its image is the card while it is selected and found */
 static char host_usb_path[1024];
@@ -1915,6 +1919,7 @@ static int sd_card_start(void)
     }
 #else
     (void)p;
+    host_sd_n = web_sd ? web_sd_n : 0;
 #endif
     host_sd_state = host_sd_n ? 1 : SD_E_NOCARD;
     return host_sd_n ? 0 : SD_E_NOCARD;
@@ -1939,7 +1944,11 @@ static int sd_card_check(void)                  /* still there? ("sd out": taken
 {
     if (host_sd_state != 1)
         return 0;
+#ifdef PLAT_WEB
+    if (host_sd_out || !web_sd) {
+#else
     if (host_sd_out || !host_sd) {
+#endif
         host_sd_state = SD_E_NOCARD;
         return 0;
     }
@@ -1952,8 +1961,13 @@ static int host_sd_io(uint32_t lba, void *buf, uint32_t n, int write)
         return SD_E_STATE;
     if (lba >= host_sd_n || n > host_sd_n - lba)
         return SD_E_RANGE;
+#ifdef PLAT_WEB
+    if (host_sd_out || !web_sd)
+        return SD_E_TIMEOUT;
+#else
     if (host_sd_out || !host_sd)
         return SD_E_TIMEOUT;
+#endif
 #if FM1B_USB_DRIVE
     if (host_drive && !plat_drive_usb()) {      /* the drive pulled out: lost, as the device's */
         host_sd_state = SD_E_NOCARD;
@@ -1962,6 +1976,14 @@ static int host_sd_io(uint32_t lba, void *buf, uint32_t n, int write)
 #endif
     if (!n)
         return 0;
+#ifdef PLAT_WEB
+    *(write ? &host_sd_writes : &host_sd_reads) += n;
+    if (write)
+        memcpy(web_sd + (size_t)lba * 512u, buf, (size_t)n * 512u);
+    else
+        memcpy(buf, web_sd + (size_t)lba * 512u, (size_t)n * 512u);
+    return 0;
+#endif
     fseek(host_sd, (long)lba * 512, SEEK_SET);
     *(write ? &host_sd_writes : &host_sd_reads) += n;
     if (write) {
@@ -2186,6 +2208,23 @@ int plat_sd_write_next(const void *buf)
 #include "sd_fs.c"                              /* the files: FatFs on these sectors, plat_sd_start */
 #if FM1B_CARD_FILES
 #include "files.c"                              /* the card's files over USB: the requests as the computer sends them */
+/* a streamed read's frames (files.c cf_sread): printed as the other answers are, "sx F0..F7" a line */
+static int cf_stream_pkt(uint32_t pkt)
+{
+    const uint32_t cin = pkt & 0xFu, k = cin == 4u || cin == 7u ? 3u : cin - 4u;
+    for (uint32_t i = 0; i < k; i++) {
+        const uint32_t b = pkt >> (8u + 8u * i) & 0xFFu;
+        if (b == 0xF0u)
+            fputs("sx ", stdout);
+        printf("%02X", b);
+        if (b == 0xF7u)
+            putchar('\n');
+    }
+    return 0;
+}
+static void cf_stream_hold(int on) { (void)on; }
+static void cf_stream_idle(void) {}
+static void cf_stream_on(int on) { (void)on; }
 /* a request as tools/fm1_files.py makes it: its answer's length in cf_out */
 static uint32_t sim_cf(uint32_t cmd, const uint8_t *b, uint32_t n) { return cf_cmd(cmd, b, n); }
 static uint32_t sim_cf_crc(FILE *f)               /* a local file's zlib CRC-32 */

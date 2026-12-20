@@ -363,6 +363,12 @@ void fm1_timer5_irq(void)
         uart_midi_poll();                           /* the TRS jack: same context, same queue */
 #endif
     }
+#if FELUCCA_OTA
+    else
+        usb_sx_tick();                              /* a streamed read (files.c): EP1 at every tick, not the poll's 2 kHz,
+                                                     * in the render too (meanwhile nothing else but the main loop's
+                                                     * pump, with the interrupts off, touches the SIE) */
+#endif
 #ifdef APP_TICK_FAST
     app_tick_fast();                                /* 10 kHz, nested in the render or not (plat_midi_rt) */
     usb_midi_rt_kick();                             /* what plat_midi_rt left while EP1 was busy (felucca-bsp usb.c) */
@@ -1452,6 +1458,7 @@ static void safe_main(void)
         hexs(b + 3, fm1_crash.pc);
         sys_box(0, 208, 240, SYS_S, b, C_GRAY, 1);
     }
+    fm1_irq_mask(FM1_IRQ_ALNK0);                    /* (no app: the codec keeps playing zeros, no render) */
     fm1_input_init();
     panel_init();
     usb_start();
@@ -1578,6 +1585,11 @@ static void fm1_main(void)
 #endif
         }
     }
+    audio_init();                                   /* the codec clocked at once, playing zeros (the DMA loops abuf; its
+                                                     * interrupt waits for fm1_irq_enable_all, after app_init): its
+                                                     * first clocks hundreds of ms later, after the screen and the
+                                                     * app's start, could pop even at MASTER 0 (fm1-loom#101; the
+                                                     * idea from JamesOS) */
     lcd_init();
     palette_set(APP_PALETTE);
     splash();
@@ -1642,7 +1654,6 @@ static void fm1_main(void)
 #if FM1B_CPU2
     cpu2_booting = 0;
 #endif
-    audio_init();
 #if FM1B_USB_NET
     usb_net_boot();                                 /* the network adapter's MAC, before a computer reads it */
 #endif
