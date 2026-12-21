@@ -1706,8 +1706,12 @@ int64_t plat_link_time_at(int64_t ub) { (void)ub; return 0; }
 int64_t plat_link_phase(int64_t ub, int64_t quantum_ub) { (void)ub, (void)quantum_ub; return 0; }
 int plat_link_playing(void) { return 0; }
 int64_t plat_link_play_beat(void) { return 0; }
+int64_t plat_link_play_at(void) { return 0; }
+uint32_t plat_link_session(void) { return 0; }
 void plat_link_set_tempo(int32_t mpb) { (void)mpb; }
 void plat_link_set_playing(int play) { (void)play; }
+void plat_link_set_playing_at(int play, int64_t ub) { (void)play, (void)ub; }
+int plat_link_force_beat(int64_t ub, int64_t us) { (void)ub, (void)us; return -1; }
 int64_t plat_link_now(void) { return 0; }
 uint32_t plat_link_t24(int64_t us) { (void)us; return 0; }
 #endif

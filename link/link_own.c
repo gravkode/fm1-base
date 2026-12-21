@@ -182,6 +182,8 @@ int64_t plat_link_beat_at(int64_t us) { return lko.on ? lk_beat_at(OWN_LK, us) :
 int64_t plat_link_time_at(int64_t ub) { return lko.on ? lk_time_at(OWN_LK, ub) : 0; }
 int plat_link_playing(void) { return lko.on && lk_playing(OWN_LK); }
 int64_t plat_link_play_beat(void) { return lko.on ? lk_play_beat(OWN_LK) : 0; }
+int64_t plat_link_play_at(void) { return lko.on ? lk_play_at(OWN_LK) : 0; }
+uint32_t plat_link_session(void) { return lko.on ? lk_session(OWN_LK) : 0u; }
 int64_t plat_link_phase(int64_t ub, int64_t quantum_ub) { return lk_phase(ub, quantum_ub); }
 void plat_link_set_tempo(int32_t mpb)
 {
@@ -191,11 +193,10 @@ void plat_link_set_tempo(int32_t mpb)
     if (lko.on)
         lk_set_tempo(OWN_LK, mpb, own_us());
 }
-void plat_link_set_playing(int play)
+int plat_link_force_beat(int64_t ub, int64_t us) { return lko.on ? lk_force_beat(OWN_LK, ub, us) : -1; }
+void plat_link_set_playing_at(int play, int64_t ub)
 {
-    int64_t now;
-    if (!lko.on)
-        return;
-    now = own_us();
-    lk_set_playing(OWN_LK, play != 0, lk_beat_at(OWN_LK, now), now);
+    if (lko.on)
+        lk_set_playing(OWN_LK, play != 0, ub, own_us());
 }
+void plat_link_set_playing(int play) { plat_link_set_playing_at(play, plat_link_beat_at(own_us())); }

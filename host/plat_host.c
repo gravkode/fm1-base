@@ -118,6 +118,8 @@
  *   wifi_net NAME PASS [CH] | wifi_net off   (wifi_stack = "own") the simulated network (host/wifi_air.c): an access
  *                                point on channel CH (6), its DHCP server (192.168.50.2..); off: it is gone
  *   wifi mode OFF|AUTO|MAN | wifi join NAME [PASS] | wifi leave | wifi scan   the FM-1's (plat_wifi_*)
+ *   usbnet 0|1                   (usb_net = true) the computer's end of the USB network adapter down, up (expect usbnet,
+ *                                usbnet_ip_first; no computer behind it: Link runs there alone)
  *   link on|off | link tempo BPM | link play 0|1   (link = true) the FM-1's Link (plat_link_*)
  *   link_peer BPM | link_peer tempo BPM | link_peer play 0|1 | link_peer off   a Link peer on the access point
  *                                (expect wifi_state, wifi_step, wifi_fail, wifi_ip_last, wifi_found, wifi_saved, wifi_mode,

@@ -1103,10 +1103,11 @@ static int remote_frame(const uint8_t *p, uint32_t n)
  *   5 the networks kept, one a line, the most recent first
  *   6 i             forget network i
  *   7 ssid 0 pass   join it with that password (nibbles; kept once joined); no password: a kept one's, or none
- *   8 the scan's networks, "<rssi> <secured> <ssid>" a line, the strongest first */
+ *   8 the scan's networks, "<rssi> <secured> ch<channel> <ssid>" a line, the strongest first
+ * A name's bytes past ASCII (UTF-8), and its "%", are sent as "%" and two hex digits, as in a web address */
 static void wifi_line(const char *t)
 {
-    uint8_t f[96];
+    uint8_t f[176];
     uint32_t n = 0;
     f[n++] = 0xF0; f[n++] = 0x7D; f[n++] = 0x4C; f[n++] = 0x57; f[n++] = 0x10;
     while (*t && n < sizeof f - 1u)
@@ -1118,6 +1119,21 @@ static char *wifi_cat(char *q, const char *t, char *end)
 {
     while (*t && q < end)
         *q++ = *t++;
+    *q = 0;
+    return q;
+}
+static char *wifi_name(char *q, const char *t, char *end)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    for (; *t && q + 3 <= end; t++) {
+        const uint8_t c = (uint8_t)*t;
+        if (c >= 0x80u || c < 0x20u || c == '%') {
+            *q++ = '%';
+            *q++ = hex[c >> 4];
+            *q++ = hex[c & 15u];
+        } else
+            *q++ = (char)c;
+    }
     *q = 0;
     return q;
 }
@@ -1141,7 +1157,7 @@ static int wifi_frame(const uint8_t *p, uint32_t n)
 {
     static const char *const ST[] = {"off", "starting", "on", "joining", "address", "connected", "failed"};
     static const uint8_t end[6] = {0xF0, 0x7D, 0x4C, 0x57, 0x11, 0xF7};
-    char b[88], *e = b + sizeof b - 1, *q;            /* (a long name: "Charles Vestal's iPhone" ...) */
+    char b[168], *e = b + sizeof b - 1, *q;           /* (a name of 32 bytes, each three characters: wifi_name) */
     int i;
     if (n < 4u || p[0] != 0x7Du || p[1] != 0x4Cu || p[2] != 0x57u)
         return 0;
@@ -1154,7 +1170,7 @@ static int wifi_frame(const uint8_t *p, uint32_t n)
         int st = plat_wifi_state();
         q = wifi_cat(b, st >= 0 && st <= WIFI_FAILED ? ST[st] : "?", e);
         q = wifi_cat(q, " ", e);
-        q = wifi_cat(q, plat_wifi_ssid()[0] ? plat_wifi_ssid() : "-", e);
+        q = wifi_name(q, plat_wifi_ssid()[0] ? plat_wifi_ssid() : "-", e);
         for (i = 0; i < 4; i++) {
             q = wifi_cat(q, i ? "." : " ", e);
             q = wifi_num(q, (int32_t)(ip >> (8 * i) & 255u), e);
@@ -1233,8 +1249,13 @@ static int wifi_frame(const uint8_t *p, uint32_t n)
         break;
     }
     case 5:
-        for (i = 0; plat_wifi_saved(i, b); i++)
+        for (i = 0; ; i++) {
+            char ssid[33];
+            if (!plat_wifi_saved(i, ssid))
+                break;
+            wifi_name(b, ssid, e);
             wifi_line(b);
+        }
         break;
     case 6:
         if (n >= 5u)
@@ -1271,7 +1292,7 @@ static int wifi_frame(const uint8_t *p, uint32_t n)
             q = wifi_cat(q, sec ? " 1 ch" : " 0 ch", e);   /* signal, secured, channel, name */
             q = wifi_num(q, plat_wifi_found_channel(i), e);
             q = wifi_cat(q, " ", e);
-            wifi_cat(q, ssid, e);
+            wifi_name(q, ssid, e);
             wifi_line(b);
         }
         break;

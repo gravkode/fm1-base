@@ -74,6 +74,7 @@ The debug stats' frames (device/dbgstats.c, the record's layout there; parse_sta
 import struct
 import sys
 import time
+from urllib.parse import unquote
 
 import fm1ports
 
@@ -421,7 +422,7 @@ class FM1:
                 self.sysex(LW + [op] + data)
                 for f in self.frames(LW, 3.0, until=lambda f: f[:1] == b"\x11"):
                     if f[:1] == b"\x10":
-                        print("wifi:", f[1:].decode("latin1", "replace"))
+                        print("wifi:", unquote(f[1:].decode("latin1", "replace")))   # (a name past ASCII: %XX)
                 i += used
             elif c == "bta":
                 op = BTA_OP.get(a)

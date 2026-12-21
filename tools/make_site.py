@@ -16,6 +16,7 @@
   words/                      the screen reader's words files (APP_DIR/web/words), every one ever made
   fonts/                      Barlow (SIL OFL), which emu/, mirror/ and backup/ load as ../fonts/fonts.css
   mirror/index.html           the screen mirror (web/mirror/index.html, with fm1ports.js inlined), with mirror = true
+  wifi/index.html             the Wi-Fi page (web/wifi/), with wifi = true: a network given to the FM-1 over USB
   companion/                  the companion page (web/companion/: index.html, companion.js, zip.js; web/fm1ports.js at
                               the site's top, which companion.js imports), with companion = true
   backup/index.html           backup and restore in the browser (web/backup/index.html, with fm1ports.js inlined), with
@@ -100,8 +101,8 @@ def backup_values(app, conf):
 
 
 def tool_pages(app, conf=None, values=None):
-    """{"mirror/index.html": html, "backup/index.html": html, "companion/...": ...}, as fm1.toml asks (mirror, backup,
-    companion), filled in; values:
+    """{"mirror/index.html": html, "backup/index.html": html, "wifi/index.html": html, "companion/...": ...}, as fm1.toml
+    asks (mirror, backup, wifi, companion), filled in; values:
     the firmware's own, over the defaults (EXTRA: its notes; EXTRAS_JS: its own sections, web/backup/index.html)"""
     app = Path(app).resolve()
     conf = conf or read_conf(app / "fm1.toml")
@@ -115,6 +116,12 @@ def tool_pages(app, conf=None, values=None):
         out["backup/index.html"] = fill((SRC / "web" / "backup" / "index.html").read_text(encoding="utf-8"),
                                         dict(backup_values(app, conf), PORTS_JS=ports_js(), **(values or {})),
                                         "web/backup")
+    if conf.get("wifi"):                          # (a network given over USB; wifi_note, wifi_note_uk: a line of the app's own)
+        out["wifi/index.html"] = fill((SRC / "web" / "wifi" / "index.html").read_text(encoding="utf-8"),
+                                      dict({"NAME": conf.get("name", app.name), "PORTS_JS": ports_js(),
+                                            "LANG2": conf.get("site_language", "en"), "NOTE": json.dumps(conf.get("wifi_note", ""), ensure_ascii=False)[1:-1],
+                                            "NOTE_UK": json.dumps(conf.get("wifi_note_uk", conf.get("wifi_note", "")), ensure_ascii=False)[1:-1]}, **(values or {})),
+                                      "web/wifi")
     if conf.get("companion"):                     # (generic: everything it shows comes from the FM-1)
         for f in ("index.html", "companion.js", "zip.js"):
             out[f"companion/{f}"] = (SRC / "web" / "companion" / f).read_text(encoding="utf-8")

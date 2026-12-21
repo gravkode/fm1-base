@@ -119,11 +119,16 @@ int64_t lk_time_at(const struct lk_node *k, int64_t ub);         /* host us of a
 int32_t lk_mpb(const struct lk_node *k);
 int lk_playing(const struct lk_node *k);
 int64_t lk_play_beat(const struct lk_node *k);                   /* the beat the start / stop took effect at */
+int64_t lk_play_at(const struct lk_node *k);                     /* host us the start / stop was given at (none yet: when
+                                                                   * the session began) */
+uint32_t lk_session(const struct lk_node *k);                    /* the session we are in, as a number: another one, another */
 uint32_t lk_peers(const struct lk_node *k);                      /* peers in our session */
 
 /* changes of our own, at host time t (sent to the session) */
 void lk_set_tempo(struct lk_node *k, int32_t mpb, int64_t t);    /* the beat at t kept */
 void lk_set_playing(struct lk_node *k, int play, int64_t ub, int64_t t);   /* play from session beat ub */
+int lk_force_beat(struct lk_node *k, int64_t ub, int64_t t);      /* alone (no peers): the beat ub at t, the tempo kept
+                                                                   * (Link's requestBeatAtTime); -1 with peers or off */
 
 /* helpers (exported for the tests) */
 int32_t lk_drift_ppb(const struct lk_node *k);                   /* the session's clock against ours, ppb (diagnostics) */

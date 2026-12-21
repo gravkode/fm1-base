@@ -217,13 +217,32 @@ static void t_session(void)
         run(300000);
         CHECK(lk_playing(&node[1]) && lk_play_beat(&node[1]) == lk_play_beat(&node[0]),
               "start: reached node 1, same beat");
+        CHECK(lk_session(&node[0]) == lk_session(&node[1]) && lk_session(&node[0]), "session: one number for both");
+        b = host(0) - lk_play_at(&node[0]);
+        CHECK(b >= 300000 && b < 301000 && llabs(host(1) - lk_play_at(&node[1]) - b) < 1000,
+              "start: given %lld us ago, the same for both", (long long)b);
         lk_set_playing(&node[1], 0, lk_beat_at(&node[1], host(1)), host(1));
         run(300000);
         CHECK(!lk_playing(&node[0]), "stop: reached node 0");
     }
 
-    start(2, 140);                                 /* a third, much newer: joins too */
-    run(2000000);
+    {                                              /* a beat forced: refused with a peer there */
+        int64_t b = lk_beat_at(&node[0], host(0));
+        CHECK(lk_force_beat(&node[0], 0, host(0)) == -1 && lk_beat_at(&node[0], host(0)) - b < 1000,
+              "force: refused with a peer");
+    }
+
+    {                                              /* a third, much newer: joins too */
+        uint32_t was;
+        int64_t t;
+        start(2, 140);
+        was = lk_session(&node[2]);
+        t = host(2);
+        lk_set_playing(&node[2], 1, lk_beat_at(&node[2], t), t);   /* (playing alone in a session of its own) */
+        run(2000000);
+        CHECK(lk_session(&node[2]) != was && !lk_playing(&node[2]) && lk_play_at(&node[2]) < t,
+              "join: another session, its stop given before (%lld us)", (long long)(t - lk_play_at(&node[2])));
+    }
     CHECK(id_eq(node[2].sess, node[0].sess) && lk_peers(&node[0]) == 2, "join: third node (%u peers)",
           lk_peers(&node[0]));
     d = beat_diff_us(0, 2);
@@ -239,6 +258,12 @@ static void t_session(void)
     run(2000000);
     CHECK(lk_peers(&node[0]) == 0, "leave: gone after its ttl (%u)", lk_peers(&node[0]));
     CHECK(lk_mpb(&node[0]) == 600000, "leave: the session's tempo kept");
+    {                                              /* alone again: a beat forced lands where asked, the tempo kept */
+        int64_t t = host(0), q = 4 * LK_UBEAT, b = lk_beat_at(&node[0], t);
+        int64_t want = b - lk_phase(b, q) + q;     /* (the next bar line, now) */
+        CHECK(lk_force_beat(&node[0], want, t) == 0 && llabs(lk_beat_at(&node[0], t) - want) <= 1 &&
+              lk_mpb(&node[0]) == 600000, "force: alone, beat %lld at once", (long long)lk_beat_at(&node[0], t));
+    }
 }
 
 static void t_older_joins_back(void)

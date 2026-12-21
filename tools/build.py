@@ -1446,6 +1446,8 @@ def wifi_own_flags(host=False):
         f.append("-DFM1B_WIFI_JANK=1")
     if CONF.get("usb_net"):                         # the USB network adapter (plat.h plat_usb_net_*)
         f.append("-DFM1B_USB_NET=1")
+        if host:                                    # (its blocks' reader is felucca-bsp's: chip/usb_ncm.h)
+            f.append(f"-idirafter{(BSP / 'chip').resolve()}")
     v = CONF.get("wifi_mem", "static")
     if v not in ("app", "static"):
         raise SystemExit(f'build: fm1.toml wifi_mem = "{v}": "app" or "static"')

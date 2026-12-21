@@ -1,0 +1,395 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0
+     Copyright (C) 2026 GRAVCODE
+     The Wi-Fi page: any fm1-base firmware built with wifi = true, given its network over USB (Web MIDI): the networks it
+     hears, a password typed here, joined, its address and signal, the networks it keeps. The frames are wifi_frame's
+     (device/main_fm1.c, F0 7D 4C 57). The password goes to the FM-1 over the cable and nowhere else: the page sends
+     nothing to any server and keeps nothing. English, and Ukrainian with site_language = "uk".
+     tools/make_site.py fills in {{...}} and puts it in a site's wifi/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wi-Fi · {{NAME}}</title>
+<meta name="description" content="Give an FM-1 its Wi-Fi network over the USB cable. Chrome or Edge.">
+<style>
+:root { --bg: #faf4e8; --fg: #48392f; --dim: #6e5c4b; --rule: #e6dccb; --card: #fffaf1; --accent: #b84a1e; --on-accent: #fff;
+        --good: #1f7a71; --bad: #a3271b; --focus: #1f6fd1; color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1c1814; --fg: #f2e8d8; --dim: #b3a28e; --rule: #3a322a; --card: #26201b; --accent: #f28a5a; --on-accent: #2a140a;
+          --good: #4cc3b6; --bad: #ff8a73; --focus: #79adff; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); padding: 32px 16px 64px;
+       font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+main { max-width: 34rem; margin: 0 auto; }
+h1 { font-size: 24px; font-weight: 600; margin: 0 0 8px; }
+h2 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
+p { margin: 0 0 12px; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.lang { float: right; font-size: 13px; color: var(--dim); text-decoration: underline; background: none; border: 0; padding: 8px 0 8px 12px; min-height: 0; }
+.small { color: var(--dim); font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--rule); border-radius: 12px; padding: 16px 18px; margin: 0 0 16px; }
+.head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+button { font: inherit; border-radius: 999px; border: 1px solid transparent; min-height: 44px; padding: 8px 22px; cursor: pointer;
+         background: var(--accent); color: var(--on-accent); }
+button.plain { background: none; color: var(--fg); border-color: var(--dim); }
+button.text { background: none; color: var(--fg); text-decoration: underline; padding: 8px; }
+button:disabled { opacity: .45; cursor: default; }
+ul { list-style: none; margin: 0 0 12px; padding: 0; }
+li { border-top: 1px solid var(--rule); }
+li:last-child { border-bottom: 1px solid var(--rule); }
+.net { display: flex; width: 100%; gap: 12px; align-items: center; text-align: left; border: 0; border-radius: 0; background: none;
+       color: var(--fg); padding: 10px 4px; }
+.net:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.net[aria-expanded="true"] { font-weight: 600; }
+.net .name, .kept .name { flex: 1; overflow-wrap: anywhere; }
+.kept { display: flex; gap: 8px; align-items: center; padding: 4px; }
+.bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+.bars i { width: 4px; background: var(--dim); opacity: .3; border-radius: 1px; }
+.bars i.on { opacity: 1; }
+form { padding: 4px 4px 16px; }
+label { display: block; font-size: 14px; margin: 0 0 4px; }
+input[type=text], input[type=password] { width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--dim);
+       border-radius: 8px; padding: 9px 12px; min-height: 44px; margin: 0 0 8px; }
+.check { display: flex; gap: 8px; align-items: center; min-height: 32px; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.err { color: var(--bad); font-size: 14px; margin: 0 0 8px; }
+.err:empty { display: none; }
+#state { font-weight: 600; }
+#state.good { color: var(--good); }
+#state.bad, #alert { color: var(--bad); }
+#alert:empty { display: none; }
+#alert { font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <button type="button" class="lang" id="lang" hidden></button>
+  <h1 data-t="title">Wi-Fi for {{NAME}}</h1>
+  <p data-t="intro"></p>
+  <p class="small" data-t="safe"></p>
+  <p id="alert" role="alert"></p>
+  <p id="connectp"><button type="button" id="connect" data-t="connect"></button></p>
+
+  <section class="card" id="now" hidden>
+    <div class="head"><h2 data-t="nowh"></h2><span class="small" id="which"></span></div>
+    <p id="state" role="status"></p>
+    <p class="small" id="detail"></p>
+    <div class="row"><button type="button" id="on" data-t="turnon"></button><button type="button" class="plain" id="off" data-t="turnoff"></button></div>
+  </section>
+
+  <section class="card" id="nets" hidden>
+    <div class="head"><h2 data-t="netsh"></h2><button type="button" class="text" id="scan" data-t="scan"></button></div>
+    <p class="small" id="scanning" role="status"></p>
+    <ul id="list"></ul>
+    <p class="small" data-t="band"></p>
+  </section>
+
+  <section class="card" id="keptcard" hidden>
+    <h2 data-t="kepth"></h2>
+    <p class="small" data-t="keptwhy"></p>
+    <ul id="kept"></ul>
+  </section>
+
+  <p class="small" id="note" data-t="note"></p>
+  <p><a href="../" data-t="back"></a></p>
+</main>
+<script>
+"use strict";
+{{PORTS_JS}}
+
+/* ---- the words */
+const LANG2 = "{{LANG2}}";
+const TEXT = {
+  en: {
+    other: "Українська", title: "Wi-Fi for {{NAME}}",
+    intro: "Connect the FM-1 by USB and choose your network here. The FM-1 remembers it and joins by itself from then on.",
+    safe: "The password goes to the FM-1 over the cable. It is not sent to any server, and this page does not keep it.",
+    connect: "Connect to the FM-1", connecting: "Looking for the FM-1…",
+    nomidi: "This browser has no Web MIDI. Open this page in Chrome or Edge on a computer.",
+    denied: "The browser did not allow MIDI. Allow it for this site (the icon beside the address), then press Connect again.",
+    nofm1: "No FM-1 found. Check the USB cable, close other programs that use the FM-1, then press Connect again.",
+    nowifi: "The firmware on this FM-1 has no Wi-Fi. Install the newest version first.",
+    lost: "The FM-1 is gone. Connect the USB cable, then press Connect.",
+    nowh: "Now", turnon: "Turn Wi-Fi on", turnoff: "Turn Wi-Fi off",
+    st_off: "Wi-Fi is off", st_starting: "Wi-Fi is starting…", st_on: "Wi-Fi is on, no network joined", st_joining: "Joining {n}…",
+    st_address: "Joined {n}, waiting for an address…", st_connected: "Connected to {n}", st_failed: "Not connected",
+    address: "Address {ip}, signal {s}", good: "good", fair: "fair", weak: "weak",
+    why_radio: "The radio did not start. Turn the FM-1 off and on.", why_notfound: "The network was not found. Move closer to the router and look again.",
+    why_noanswer: "The router did not answer. Try again.", why_notlet: "The router did not let the FM-1 in.",
+    why_handshake: "The router broke off. Check the password and try again.", why_wrong: "The password looks wrong. Type it again.",
+    why_lost: "The network was lost. The FM-1 keeps trying.", why_noaddress: "The router gave no address.",
+    netsh: "Networks nearby", scan: "Look again", scanning: "Looking for networks…", none: "No networks found.",
+    band: "The FM-1 hears 2.4 GHz networks only. If yours is missing, turn 2.4 GHz on in the router.",
+    open: "no password", signal: "signal {s}", hidden_: "Other network…", ssid: "Network name", pass: "Password", show: "Show the password",
+    join: "Join", cancel: "Cancel", e_name: "Type the network's name.", e_pass: "A Wi-Fi password has 8 to 63 characters.",
+    refused: "The FM-1 did not hear {n}. Check the name, move closer to the router and look again.",
+    kepth: "Remembered networks", keptwhy: "The FM-1 joins whichever of these it hears.", use: "Join", forget: "Forget", forgetn: "Forget {n}", joinn: "Join {n}",
+    note: "{{NOTE}}", back: "Back to {{NAME}}",
+  },
+  uk: {
+    other: "English", title: "Wi-Fi для {{NAME}}",
+    intro: "Під'єднайте FM-1 через USB і виберіть тут свою мережу. FM-1 запам'ятає її та надалі підключатиметься сам.",
+    safe: "Пароль передається на FM-1 кабелем. Він не надсилається на жоден сервер, і ця сторінка його не зберігає.",
+    connect: "Під'єднатися до FM-1", connecting: "Шукаю FM-1…",
+    nomidi: "У цьому браузері немає Web MIDI. Відкрийте сторінку в Chrome або Edge на комп'ютері.",
+    denied: "Браузер не дозволив MIDI. Дозвольте його для цього сайту (значок біля адреси) і натисніть «Під'єднатися» ще раз.",
+    nofm1: "FM-1 не знайдено. Перевірте USB-кабель, закрийте інші програми, які працюють із FM-1, і натисніть «Під'єднатися» ще раз.",
+    nowifi: "У прошивці цього FM-1 немає Wi-Fi. Спочатку встановіть найновішу версію.",
+    lost: "FM-1 від'єднано. Під'єднайте USB-кабель і натисніть «Під'єднатися».",
+    nowh: "Зараз", turnon: "Увімкнути Wi-Fi", turnoff: "Вимкнути Wi-Fi",
+    st_off: "Wi-Fi вимкнено", st_starting: "Wi-Fi запускається…", st_on: "Wi-Fi увімкнено, мережу не вибрано", st_joining: "Підключаюся до {n}…",
+    st_address: "Підключено до {n}, чекаю на адресу…", st_connected: "Підключено до {n}", st_failed: "Не підключено",
+    address: "Адреса {ip}, сигнал {s}", good: "добрий", fair: "середній", weak: "слабкий",
+    why_radio: "Радіо не запустилося. Вимкніть і ввімкніть FM-1.", why_notfound: "Мережу не знайдено. Підійдіть ближче до роутера й пошукайте ще раз.",
+    why_noanswer: "Роутер не відповів. Спробуйте ще раз.", why_notlet: "Роутер не впустив FM-1.",
+    why_handshake: "Роутер розірвав з'єднання. Перевірте пароль і спробуйте ще раз.", why_wrong: "Схоже, пароль неправильний. Введіть його ще раз.",
+    why_lost: "Зв'язок із мережею втрачено. FM-1 пробує далі.", why_noaddress: "Роутер не видав адреси.",
+    netsh: "Мережі поруч", scan: "Шукати ще раз", scanning: "Шукаю мережі…", none: "Мереж не знайдено.",
+    band: "FM-1 бачить лише мережі 2,4 ГГц. Якщо вашої немає, увімкніть 2,4 ГГц у роутері.",
+    open: "без пароля", signal: "сигнал {s}", hidden_: "Інша мережа…", ssid: "Назва мережі", pass: "Пароль", show: "Показати пароль",
+    join: "Підключитися", cancel: "Скасувати", e_name: "Введіть назву мережі.", e_pass: "Пароль Wi-Fi має від 8 до 63 символів.",
+    refused: "FM-1 не бачить мережі {n}. Перевірте назву, підійдіть ближче до роутера й пошукайте ще раз.",
+    kepth: "Збережені мережі", keptwhy: "FM-1 підключається до тієї з них, яку бачить.", use: "Підключитися", forget: "Забути", forgetn: "Забути {n}", joinn: "Підключитися до {n}",
+    note: "{{NOTE_UK}}", back: "Назад до {{NAME}}",
+  },
+};
+const $ = (id) => document.getElementById(id);
+let lang = LANG2 === "uk" && (navigator.languages || []).some((l) => l.toLowerCase().startsWith("uk")) ? "uk" : "en";
+const t = (k, v = {}) => (TEXT[lang][k] || "").replace(/\{(\w+)\}/g, (m, n) => (n in v ? v[n] : m));
+
+/* ---- the FM-1's side: one request at a time, its lines until the end frame (null: no answer in time) */
+const LW = [0xF0, 0x7D, 0x4C, 0x57];
+let port = null, chain = Promise.resolve();
+const isLw = (d) => LW.every((b, i) => d[i] === b);
+function ask(op, bytes = [], ms = 900) {
+  const run = () => new Promise((done) => {
+    if (!port) { done(null); return; }
+    const { input, output } = port, lines = [];
+    const end = (r) => { clearTimeout(late); input.removeEventListener("midimessage", hear); done(r); };
+    const hear = (e) => {
+      const d = e.data;
+      if (!isLw(d)) return;
+      if (d[4] === 0x10) lines.push(String.fromCharCode(...d.slice(5, d.length - 1)));
+      else if (d[4] === 0x11) end(lines);
+    };
+    const late = setTimeout(() => end(null), ms);
+    input.addEventListener("midimessage", hear);
+    try { output.send([...LW, op, ...bytes, 0xF7]); } catch (_) { end(null); }
+  });
+  return (chain = chain.then(run, run));
+}
+const nibbles = (bytes) => bytes.flatMap((b) => [b >> 4, b & 15]);
+const utf8 = (s) => [...new TextEncoder().encode(s)];
+const joinBytes = (ssid, pass) => nibbles(pass === null ? utf8(ssid) : [...utf8(ssid), 0, ...utf8(pass)]);
+/* a name as the FM-1 sends it: a byte past ASCII, and "%", as "%" and two hex digits */
+function named(s) {
+  const b = [];
+  for (let i = 0; i < s.length; i++) {
+    const x = s[i] === "%" && /^[0-9A-F]{2}$/.test(s.slice(i + 1, i + 3));
+    b.push(x ? parseInt(s.slice(i + 1, i + 3), 16) : s.charCodeAt(i));
+    if (x) i += 2;
+  }
+  return new TextDecoder().decode(new Uint8Array(b));
+}
+function readStatus(line) {              /* "<state> <ssid> <ip> <rssi> rx <n>/s <rssi> <why>" (a name may have spaces) */
+  const m = /^(\w+) (.*) (\d+\.\d+\.\d+\.\d+) (-?\d+) rx \d+\/s -?\d+ ?(.*)$/.exec(line || "");
+  return m ? { state: m[1], ssid: m[2] === "-" ? "" : named(m[2]), ip: m[3], rssi: +m[4], why: m[5] } : null;
+}
+function readFound(line) {               /* "<rssi> <secured> ch<n> <ssid>" */
+  const m = /^(-?\d+) ([01]) ch\d+ (.+)$/.exec(line);
+  return m ? { rssi: +m[1], secured: m[2] === "1", ssid: named(m[3]) } : null;
+}
+
+/* ---- the page */
+let status = null, found = [], kept = [], open = null, looking = 0, pending = null, misses = 0, timer = 0, alertKey = "";
+const WHY = { "radio did not start": "radio", "not found": "notfound", "no answer": "noanswer", "not let in": "notlet", "handshake failed": "handshake",
+              "wrong password?": "wrong", "network lost": "lost", "no address": "noaddress" };
+const level = (rssi) => (rssi >= -60 ? 3 : rssi >= -74 ? 2 : 1);
+const word = (rssi) => t(["", "weak", "fair", "good"][level(rssi)]);
+const say = (k) => { alertKey = k; $("alert").textContent = k ? t(k) : ""; };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+function showStatus() {
+  const s = status, up = !!s && s.state !== "off";
+  $("now").hidden = !s;
+  $("nets").hidden = !up;
+  $("keptcard").hidden = !up || !kept.length;
+  $("connectp").hidden = !!port;
+  if (!s) return;
+  const refused = pending && pending.refused;
+  $("state").textContent = refused ? t("st_failed") : t("st_" + s.state, { n: s.ssid || (pending ? pending.ssid : "") });
+  $("state").className = s.state === "connected" ? "good" : s.state === "failed" || refused ? "bad" : "";
+  $("detail").textContent = refused ? t("refused", { n: pending.ssid })
+    : s.state === "connected" ? t("address", { ip: s.ip, s: word(s.rssi) }) : WHY[s.why] ? t("why_" + WHY[s.why]) : "";
+  $("on").hidden = up;
+  $("off").hidden = !up;
+}
+function form(net) {                     /* the open network's: its password (and, for another, its name); Join */
+  const f = el("form", { noValidate: true, autocomplete: "off" }), err = el("p", { className: "err", id: "err" });
+  err.setAttribute("role", "alert");
+  let name = null, pass = null;
+  if (!net) {
+    name = el("input", { type: "text", id: "ssid", maxLength: 32, autocomplete: "off", spellcheck: false });
+    name.setAttribute("autocapitalize", "none");
+    f.append(el("label", { htmlFor: "ssid", textContent: t("ssid") }), name);
+  }
+  if (!net || net.secured) {
+    pass = el("input", { type: "password", id: "pass", maxLength: 63, autocomplete: "off", spellcheck: false });
+    pass.setAttribute("aria-describedby", "err");
+    const see = el("input", { type: "checkbox", id: "see" });
+    see.addEventListener("change", () => { pass.type = see.checked ? "text" : "password"; });
+    f.append(el("label", { htmlFor: "pass", textContent: t("pass") }), pass,
+             el("label", { className: "check", htmlFor: "see" }, see, t("show")));
+  }
+  const cancel = el("button", { type: "button", className: "plain", textContent: t("cancel") });
+  cancel.addEventListener("click", () => { open = null; showNets(); });
+  f.append(err, el("div", { className: "row" }, el("button", { type: "submit", textContent: t("join") }), cancel));
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const ssid = net ? net.ssid : name.value, pw = pass ? pass.value : "", n = utf8(pw).length;
+    if (!ssid) { err.textContent = t("e_name"); name.focus(); return; }
+    if ((net || pw) && pass && (n < 8 || n > 63)) { err.textContent = t("e_pass"); pass.focus(); return; }
+    if (pass) pass.value = "";
+    join(ssid, pw || null);
+  });
+  return f;
+}
+function showNets() {
+  const list = $("list");
+  list.textContent = "";
+  $("scanning").textContent = looking ? t("scanning") : found.length ? "" : t("none");
+  $("scan").disabled = !!looking;
+  for (const net of [...found, null]) {
+    const key = net ? net.ssid : "\0", on = open === key;
+    const b = el("button", { type: "button", className: "net" }, el("span", { className: "name", textContent: net ? net.ssid : t("hidden_") }));
+    b.setAttribute("aria-expanded", String(on));
+    if (net) {
+      if (!net.secured) b.append(el("span", { className: "small", textContent: t("open") }));
+      const bars = el("span", { className: "bars" });
+      bars.setAttribute("role", "img");
+      bars.setAttribute("aria-label", t("signal", { s: word(net.rssi) }));
+      for (let i = 1; i <= 3; i++) { const k = el("i", { className: i <= level(net.rssi) ? "on" : "" }); k.style.height = 4 + 3 * i + "px"; bars.append(k); }
+      b.append(bars);
+    }
+    b.addEventListener("click", () => { open = on ? null : key; showNets(); const i = list.querySelector("form input"); if (i) i.focus(); });
+    const li = el("li", {}, b);
+    if (on) li.append(form(net));
+    list.append(li);
+  }
+}
+function showKept() {
+  const list = $("kept");
+  list.textContent = "";
+  kept.forEach((ssid, i) => {
+    const use = el("button", { type: "button", className: "text", textContent: t("use") }), drop = el("button", { type: "button", className: "text", textContent: t("forget") });
+    use.setAttribute("aria-label", t("joinn", { n: ssid }));
+    drop.setAttribute("aria-label", t("forgetn", { n: ssid }));
+    use.addEventListener("click", () => join(ssid, null));
+    drop.addEventListener("click", async () => { await ask(6, [i]); await getKept(); });
+    list.append(el("li", { className: "kept" }, el("span", { className: "name", textContent: ssid }), use, drop));
+  });
+  showStatus();
+}
+async function getKept() { const l = await ask(5); if (l) { kept = l.map(named); showKept(); } }
+async function look() {                  /* a scan: 13 channels, 150 ms each; the list as it fills */
+  if (looking) return;
+  looking = 1;
+  showNets();
+  await ask(3);
+  for (let i = 0; i < 4 && port; i++) {
+    await new Promise((r) => setTimeout(r, 900));
+    const l = await ask(8);
+    if (l && !open) { found = l.map(readFound).filter(Boolean); showNets(); }
+    else if (l && !found.length) found = l.map(readFound).filter(Boolean);
+  }
+  looking = 0;
+  if (open) { $("scanning").textContent = ""; $("scan").disabled = false; } else showNets();   /* (a password being typed stays) */
+}
+async function join(ssid, pass) {
+  open = null;
+  pending = { ssid, at: Date.now(), refused: false };
+  showNets();
+  await ask(7, joinBytes(ssid, pass));
+  await poll();
+}
+async function poll() {
+  clearTimeout(timer);
+  if (!port) return;
+  const l = await ask(4), s = l && readStatus(l[0]);
+  if (!s) {
+    if (++misses >= 4) { drop(); return; }
+  } else {
+    const was = status && status.state;
+    misses = 0;
+    status = s;
+    if (pending) {                       /* a join not taken up (the FM-1 does not hear that network) stays at "on" */
+      if (s.state === "connected") { pending = null; getKept(); }
+      else if (s.state === "failed") pending = null;
+      else if (s.state === "on" && Date.now() - pending.at > 5000) pending.refused = true;
+    }
+    showStatus();
+    if (was !== undefined && was !== null && was === "off" && s.state !== "off") { look(); getKept(); }
+  }
+  timer = setTimeout(poll, 1000);
+}
+function drop() {                        /* the cable out, or the FM-1 busy for good */
+  port = null; status = null; found = []; kept = []; open = null; pending = null; looking = 0; misses = 0;
+  say("lost");
+  showStatus();
+}
+async function connect() {
+  if (!navigator.requestMIDIAccess) { say("nomidi"); return; }
+  $("connect").disabled = true;
+  $("connect").textContent = t("connecting");
+  say("");
+  try {
+    let access;
+    try { access = await navigator.requestMIDIAccess({ sysex: true }); } catch (_) { say("denied"); return; }
+    const all = await askAll(access);
+    for (const p of all) {
+      port = p;
+      const l = await ask(4), s = l && readStatus(l[0]);
+      if (s) {
+        status = s;
+        $("which").textContent = p.firmware;
+        access.onstatechange = (e) => { if (port && e.port === port.input && e.port.state === "disconnected") drop(); };
+        showStatus();
+        showNets();
+        if (s.state !== "off") { look(); getKept(); }
+        timer = setTimeout(poll, 1000);
+        return;
+      }
+      port = null;
+    }
+    say(all.length ? "nowifi" : "nofm1");
+  } finally {
+    $("connect").disabled = false;
+    $("connect").textContent = t("connect");
+  }
+}
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t("title");
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  $("note").hidden = !t("note");
+  $("lang").hidden = LANG2 !== "uk";
+  $("lang").textContent = t("other");
+  $("lang").lang = lang === "uk" ? "en" : "uk";
+  if (alertKey) say(alertKey);
+  showNets();
+  showKept();
+}
+$("lang").addEventListener("click", () => { lang = lang === "uk" ? "en" : "uk"; applyLang(); });
+$("connect").addEventListener("click", connect);
+$("scan").addEventListener("click", look);
+$("on").addEventListener("click", async () => { await ask(1); await poll(); });
+$("off").addEventListener("click", async () => { pending = null; await ask(2); await poll(); });
+applyLang();
+</script>
+</body>
+</html>

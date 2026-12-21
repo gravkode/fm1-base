@@ -333,6 +333,12 @@ static int air_cmd(const char *cmd, const char *a, const char *b, const char *c)
 #endif
         return 1;
     }
+#if FM1B_USB_NET
+    if (!strcmp(cmd, "usbnet")) {                 /* usbnet 0|1: the computer's end of the cable's adapter down, up */
+        un_fake.ready = (uint8_t)(atoi(a) != 0);
+        return 1;
+    }
+#endif
 #if FM1B_WIFI_AP
     if (cli_cmd(cmd, a, b, c))
         return 1;
@@ -422,6 +428,10 @@ static int air_expect(const char *what, int *got)
                !strcmp(k, "retry_pct") ? q.retried * 100 / w : !strcmp(k, "lost_pct") ? q.lost * 100 / w :
                !strcmp(k, "over") ? q.rx_over : !strcmp(k, "secs") ? q.secs : -9999;
     }
+    else if (!strcmp(what, "usbnet"))             /* plat_usb_net: 1 not presented, 2 waiting for the computer, 3 up */
+        *got = plat_usb_net();
+    else if (!strcmp(what, "usbnet_ip_first"))    /* its address's first byte (169: link-local) */
+        *got = (int)(plat_usb_net_addr() >> 24);
 #if FM1B_WIFI_AP
     else if (cli_expect(what, got))
         ;

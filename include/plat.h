@@ -560,8 +560,15 @@ int64_t plat_link_time_at(int64_t ub); /* the time of a beat */
 int64_t plat_link_phase(int64_t ub, int64_t quantum_ub);   /* ub modulo the quantum (4 beats: 4000000), in [0, q) */
 int plat_link_playing(void);           /* the session's start / stop */
 int64_t plat_link_play_beat(void);     /* the beat it took effect at */
+int64_t plat_link_play_at(void);       /* the time it was given at (nobody said yet: when the session began). A session
+                                        * joined brings its own start / stop, given before: not a start or a stop now */
+uint32_t plat_link_session(void);      /* the session, as a number: it changes when another one is joined; 0 not running */
 void plat_link_set_tempo(int32_t mpb); /* the beat now kept; also the tempo a new session starts with */
 void plat_link_set_playing(int play);  /* from the beat now */
+void plat_link_set_playing_at(int play, int64_t ub);   /* from that beat (a bar line to come: the others start there) */
+int plat_link_force_beat(int64_t ub, int64_t us);   /* alone (no peers): the session's beat ub at the time us, its tempo
+                                        * kept (Link's requestBeatAtTime with nobody else in the session: a start at
+                                        * once on a bar line); 0, -1 peers there (their timeline stays) or not running */
 int64_t plat_link_now(void);           /* Link's clock (us) */
 uint32_t plat_link_t24(int64_t us);    /* plat_ticks24 at a Link time within a minute of now */
 /* the Wi-Fi's big state in the app's memory (fm1.toml wifi_mem = "app": FM1B_WIFI_MEM 1): Link's node and the access

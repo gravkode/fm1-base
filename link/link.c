@@ -257,6 +257,17 @@ static void clock_measured(struct lk_node *k, int64_t icpt, int64_t t_mid)
 int32_t lk_mpb(const struct lk_node *k) { return (int32_t)k->tl.mpb; }
 int lk_playing(const struct lk_node *k) { return k->ss.play; }
 int64_t lk_play_beat(const struct lk_node *k) { return k->ss.ub; }
+int64_t lk_play_at(const struct lk_node *k)
+{
+    int64_t h = k->ss.ts - k->icpt;               /* (as lk_time_at's; none said yet, ts 0: the session's start) */
+    return h - drift_us(k, h);
+}
+uint32_t lk_session(const struct lk_node *k)
+{
+    const uint8_t *s = k->sess;
+    return ((uint32_t)s[0] << 24 | (uint32_t)s[1] << 16 | (uint32_t)s[2] << 8 | s[3]) ^
+           ((uint32_t)s[4] << 24 | (uint32_t)s[5] << 16 | (uint32_t)s[6] << 8 | s[7]);
+}
 
 uint32_t lk_peers(const struct lk_node *k)
 {
@@ -872,6 +883,16 @@ void lk_set_tempo(struct lk_node *k, int32_t mpb, int64_t t)
     n.ub0 = o;
     k->tl = n;
     changed(k, t);
+}
+
+int lk_force_beat(struct lk_node *k, int64_t ub, int64_t t)
+{
+    if (!k->on || lk_peers(k))                    /* (with peers the session's timeline is theirs too: it stays) */
+        return -1;
+    k->tl.ub0 = ub;                               /* (Link's requestBeatAtTime alone: the timeline moved, its tempo kept) */
+    k->tl.t0 = ghost(k, t);
+    changed(k, t);
+    return 0;
 }
 
 void lk_set_playing(struct lk_node *k, int play, int64_t ub, int64_t t)
