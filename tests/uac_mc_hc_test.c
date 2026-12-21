@@ -5,7 +5,9 @@
  * render's frames landing as it ends (it takes a share of its block's time, up to 95 %, the packets going on
  * meanwhile), the I2S off by up to 200 ppm: the ring's fill stays near its target (nothing dropped, nothing repeated),
  * and sines on the master and the tracks come out clean (their residual against the ideal sine); a silent channel
- * comes out as exact silence. (From Terykons 0.42's tests/uac_multi_test.c.)
+ * comes out as exact silence. With -DFM1B_AUDIO_AHEAD=1 (renders a block ahead may end late: audio_over.c lets them,
+ * up to 1.35 blocks from when they came due), bursts of renders over their time as well: the ring's deeper fill never
+ * runs dry. (From Terykons 0.42's tests/uac_multi_test.c.)
  *   cc -O2 -w -Ibsp/chip tests/uac_mc_hc_test.c -lm && ./a.out */
 #include <assert.h>
 #include <math.h>
@@ -216,9 +218,53 @@ static int run(double ppm, double load)
     return fails;
 }
 
+#if defined(FM1B_AUDIO_AHEAD) && FM1B_AUDIO_AHEAD
+/* renders of 60 % of their time, but every 50th and the burst - 1 after it of heavy; each begins when it is due and the
+ * last one has ended -> 1: the ring ran dry or over, or a render ended later than the app would let it */
+static int late(double ppm, double heavy, uint32_t burst)
+{
+    const double half = HALF_FRAMES / (FS_IN * (1.0 + ppm * 1e-6));
+    double due = 0, begin = 0, end = 0, t_packet = 0, worst = 0;
+    uint32_t blocks = 0, run_n, dry = 0;
+    int pending = 0;
+    memset(&uac, 0, sizeof uac);
+    memset(&rm, 0, sizeof rm);
+    ua_w = ua_r = 0;
+    usb.config = usb.up = 1;
+    uac.alt = uac.flowing = 1;
+    while (t_packet < SECONDS) {
+        if (pending && end <= t_packet) {
+            uac_mc_job(HALF_FRAMES);
+            pending = 0;
+            if ((end - due) / half > worst)
+                worst = (end - due) / half;
+            due = ++blocks * half;
+            begin = due > end ? due : end;
+        } else if (!pending && begin <= t_packet) {
+            uac_render_start();
+            memset(uac_ch_frame(0, &run_n), 1, sizeof(int16_t) * CH * HALF_FRAMES);
+            end = begin + half * (blocks % 50u < burst ? heavy : 0.6);
+            pending = 1;
+        } else {
+            uac_packet(ep4tx);
+            t_packet += 0.001;
+        }
+    }
+    dry = uac.underruns;
+    printf(" I2S %+.0f ppm, %u renders in a row of %.0f %%: the latest ends %.2f blocks after it came due, underruns %u, "
+           "overruns %u\n", ppm, burst, heavy * 100, worst, dry, rm.overruns);
+    if (dry || rm.overruns || worst > 1.35)
+        return printf("FAIL late renders\n"), 1;
+    return 0;
+}
+#endif
+
 int main(void)
 {
     int fails = run(0, 0.1) + run(200, 0.6) + run(-200, 0.95);
+#if defined(FM1B_AUDIO_AHEAD) && FM1B_AUDIO_AHEAD
+    fails += late(0, 1.3, 1) + late(200, 1.1, 3) + late(-200, 1.05, 6) + late(-200, 1.3, 1);
+#endif
     printf(fails ? "uac_mc_hc: FAILED\n" : "uac_mc_hc: ok\n");
     return fails != 0;
 }

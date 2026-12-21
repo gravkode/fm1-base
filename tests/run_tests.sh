@@ -65,6 +65,9 @@ run dev-name sh -c "$CC -std=c11 -Wall -Wextra -Werror -O1 -o $OUT/dev_name_test
 # USB audio with every channel the app's on the computer's clock (usb_audio_channels with usb_audio_in_host_clock:
 # felucca-bsp's UA_MC_HC, Terykons'): thirty model seconds at three clocks and loads, the ring steady, the sines clean
 run uac-mc-hc sh -c "$CC -O2 -w -Ibsp/chip -o $OUT/uac_mc_hc_test tests/uac_mc_hc_test.c -lm && $OUT/uac_mc_hc_test"
+# the same with renders a block ahead (fm1.toml audio_ahead): late ones, the ring's deeper fill
+run uac-mc-hc-ahead sh -c "$CC -O2 -w -DFM1B_AUDIO_AHEAD=1 -Ibsp/chip -o $OUT/uac_mc_hc_ahead_test tests/uac_mc_hc_test.c -lm && \
+    $OUT/uac_mc_hc_ahead_test"
 # USB audio (felucca-bsp's chip/usb.c, tests/uac_test.c) as fm1-base builds it: the default (its descriptors byte for
 # byte as before an app's own channels), an app's 4 channels in 24-bit with the output, and the input on the
 # computer's clock (usb_audio_in_host_clock: minutes of a model host and crystal), and the output with its feedback
@@ -190,6 +193,10 @@ run ble-clock sh -c "$CC -std=c99 -Wall -Wextra -Werror -O2 -Idevice -o $OUT/ble
 # the half rendered aside (device/audio_commit.c) over a simulated audio DMA: copied only while its half is free
 run audio-commit sh -c "$CC -std=c99 -Wall -Wextra -Werror -O2 -Idevice -o $OUT/audio_commit_test \
     tests/audio_commit_test.c && $OUT/audio_commit_test"
+# when a render took too long and the app must shed (device/audio_over.c), a block ahead and not
+run audio-over sh -c "$CC -std=c99 -Wall -Wextra -Werror -O2 -Idevice -o $OUT/audio_over_test tests/audio_over_test.c && \
+    $OUT/audio_over_test && $CC -std=c99 -Wall -Wextra -Werror -O2 -DFM1B_AUDIO_AHEAD=1 -Idevice \
+    -o $OUT/audio_over_ahead_test tests/audio_over_test.c && $OUT/audio_over_ahead_test"
 run installer "$PY" tests/install_test.py
 # the installer page's script as make_site inlines it (fm1ports.js, fm1pkg.js, fm1ota.js in one module) parses: no name twice
 run site-script "$PY" tests/site_script_test.py

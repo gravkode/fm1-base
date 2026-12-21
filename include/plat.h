@@ -923,8 +923,8 @@ uint32_t plat_cpu_khz(void);           /* the CPU's clock, kHz: 360000 when its 
                                         * built for an app with APP_CPU_KHZ (below) */
 uint32_t plat_xruns(void);
 /* the audio interrupt's own times (Terykons' DEBUG page): the last half's whole render, USB and nested ticks included,
- * its peak since the last reset, the half's budget, and the halves over 90 % of it; reset clears the peak and that
- * count (the xruns stay: plat_xruns) */
+ * its peak since the last reset, the half's budget, and the halves over 90 % of it (with audio_ahead: those APP_OVERLOAD
+ * is told of); reset clears the peak and that count (the xruns stay: plat_xruns) */
 typedef struct { uint32_t last_us, peak_us, budget_us, overloads; } plat_audio_debug_t;
 void plat_audio_debug(plat_audio_debug_t *out);
 void plat_audio_debug_reset(void);
@@ -1162,7 +1162,9 @@ int app_stats_quiet(void);
  *   APP_YIELD       void app_yield(void)          from plat_yield, inside long work
  *   APP_BLE_PEERS   app_ble_scan_report, app_ble_device_keys   the devices one by one (plat_ble_connect_peer, above):
  *                   each advertising report a scan hears, a pairing's keys
- *   APP_OVERLOAD    void app_overload(void)       the render took over 90 % of its time (shed voices)
+ *   APP_OVERLOAD    void app_overload(void)       the render took over 90 % of its time (shed voices); with fm1.toml
+ *                                                 audio_ahead, the renders behind, or their smoothed load over 90 %
+ *                                                 (device/audio_over.c)
  *   APP_SPLASH      void app_splash(void)         the first screen at boot, instead of the name
  *   APP_GAIN(m)     the render's gain from MASTER's position m (0..4096; default the square, m * m >> 12)
  *   APP_BATTERY_RAW (no function) plat_battery_raw and plat_battery_charging are built (the battery's reading, for

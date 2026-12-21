@@ -301,7 +301,9 @@ APP_DIR holds the app (app.h, app.c, its sources) and its fm1.toml:
                              then the next rendered, so a render may run up to two halves long without a dropout (a
                              spike at a chord's start); a half is dropped only when one missed anyway, so a run of late
                              renders that catches up plays whole and the main loop waits (at most ~0.6 s, at a load of
-                             99 %). One block (5.8 ms) more latency; implies audio_aside. Off by default
+                             99 %). APP_OVERLOAD then only when the renders fall behind or their smoothed load passes
+                             90 % (device/audio_over.c), and UA_MC_HC's ring is filled deeper (felucca-bsp's usb.c).
+                             One block (5.8 ms) more latency; implies audio_aside. Off by default
   audio_behind               no longer used (2026-11-27: the count of late renders before a dropped half; a half is now
                              dropped only when one missed anyway); still accepted, ignored
   input_hz = 5000            the input scan's rate: keys, buttons, knobs and LEDs, one of the 11 columns a tick

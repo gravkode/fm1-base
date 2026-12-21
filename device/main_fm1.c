@@ -88,6 +88,7 @@ void plat_audio_debug_reset(void)
     plat_unlock(f);
 }
 
+#include "audio_over.c"                             /* whether a render took too long: the app sheds */
 static void render_block(int32_t *o)                /* ALNK0: one half, measured */
 {
     uint32_t t0 = fm1_ticks(), us, budget = HALF_FRAMES * 1000000u / FS;
@@ -165,17 +166,17 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     audio_dbg.budget_us = budget;
     if (us > audio_dbg.peak_us)
         audio_dbg.peak_us = us;
-    if (us > budget * 9u / 10u)
-        audio_dbg.overloads++;
-#ifdef APP_OVERLOAD
-    if (us > budget * 9u / 10u)
-        app_overload();                             /* over 90 % of its time: the app sheds what it can */
-#endif
     /* cpu_q12 is the load smoothed over about 16 blocks, in 1/4096 of the budget. The +8 rounds the division, so
      * a steady load settles within half a percent of its true value from either side. us * 4096 wraps above about
      * 1 s in one block, which only an interrupt stuck that long reaches: the reading is then wrong until it decays. */
     fm1b_dbg.cpu_q12 = (fm1b_dbg.cpu_q12 * 15u + us * 4096u / budget + 8u) / 16u;
     audio_cpu_pct = (fm1b_dbg.cpu_q12 * 100u + 2048u) >> 12;   /* whole percent, rounded to nearest */
+    if (audio_over(fm1_ticks(), us, budget, fm1b_dbg.cpu_q12)) {
+        audio_dbg.overloads++;
+#ifdef APP_OVERLOAD
+        app_overload();                             /* the app sheds what it can */
+#endif
+    }
     fm1b_dbg.halves++;
     fm1b_dbg.last_us = us;
     if (us > fm1b_dbg.max_us)
@@ -208,6 +209,7 @@ void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_is
 #if FM1B_AUDIO_ASIDE && FM1B_AUDIO_AHEAD
         uint32_t ok;
         const uint32_t at = fm1_ticks();
+        audio_over_begin(at);
         fm1_audio_ack_half();
         ok = audio_commit(half);                    /* the block rendered last time */
         render_block(aside);                        /* the next: one running past its half leaves the next half
@@ -219,6 +221,7 @@ void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_is
                                                      * gets its time. Lateness never passes a block, so the main loop
                                                      * waits at most while the load stays just under 100 %: 0.6 s at
                                                      * 99 %, the watchdog's ~8 s far off) */
+        audio_owed = (fm1_audio_pending() & FM1_AUDIO_HALF) != 0;
 #if FM1B_BT_AUDIO
         bt_catch_block(&bta_catch, at, HALF_FRAMES * 544u, bta_streamed);
 #if FM1B_BT_STATS
