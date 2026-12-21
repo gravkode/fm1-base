@@ -357,7 +357,14 @@ async function connect() {
       if (s) {
         status = s;
         $("which").textContent = p.firmware;
-        access.onstatechange = (e) => { if (port && e.port === port.input && e.port.state === "disconnected") drop(); };
+        access.onstatechange = (e) => {
+          if (port && e.port === port.input && e.port.state === "disconnected") drop();
+          else if (!port && e.port.type === "input" && e.port.state === "connected") {   /* back (its USB may start anew
+                                                * as the Wi-Fi comes on: an app's network adapter over the cable goes) */
+            access.onstatechange = null;
+            setTimeout(connect, 700);
+          }
+        };
         showStatus();
         showNets();
         if (s.state !== "off") { look(); getKept(); }
