@@ -197,6 +197,9 @@ run audio-commit sh -c "$CC -std=c99 -Wall -Wextra -Werror -O2 -Idevice -o $OUT/
 run audio-over sh -c "$CC -std=c99 -Wall -Wextra -Werror -O2 -Idevice -o $OUT/audio_over_test tests/audio_over_test.c && \
     $OUT/audio_over_test && $CC -std=c99 -Wall -Wextra -Werror -O2 -DFM1B_AUDIO_AHEAD=1 -Idevice \
     -o $OUT/audio_over_ahead_test tests/audio_over_test.c && $OUT/audio_over_ahead_test"
+# flash windows between USB audio's packets (device/usb_window.c)
+run usb-window sh -c "$CC -std=c99 -Wall -Wextra -Werror -O2 -Idevice -o $OUT/usb_window_test tests/usb_window_test.c && \
+    $OUT/usb_window_test"
 run installer "$PY" tests/install_test.py
 # the installer page's script as make_site inlines it (fm1ports.js, fm1pkg.js, fm1ota.js in one module) parses: no name twice
 run site-script "$PY" tests/site_script_test.py

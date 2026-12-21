@@ -357,6 +357,7 @@ int plat_data_erase_more(void)
                                                    * 2026-12-09; the interrupts run between windows) */
         if (pe_job.windows >= FLS_SLICES_MAX)
             pe_job.slice_us = 0;                  /* (no progress: the rest in one window) */
+        usb_window_wait();
         rc = fl_erase_window(pe_off, FLS_RESUME, &pe_job);
     } while (rc == FLS_SUSPENDED && fm1_ticks() - t0 < 3000u * FM1_TICKS_PER_US);
     if (rc == FLS_SUSPENDED)
@@ -383,6 +384,7 @@ int plat_data_erase_begin(uint32_t off)
     fls_job_t z = {0};
     pe_job = z;
     pe_job.slice_us = FLS_SLICE_NOW();
+    usb_window_wait();
     const int rc = fl_erase_window(off, FLS_START, &pe_job);
     if (rc == FLS_SUSPENDED) {
         pe_off = off;
@@ -422,7 +424,7 @@ int plat_data_write(uint32_t off, const void *src, uint32_t n)   /* page program
         return -1;
 #if FM1B_ERASE_SLICED
     if (usb_audio_taken())                                      /* (in windows while USB audio is taken) */
-        return flash_ok && PLAT_DATA_OK(off, n) && !DATA_STORE_HIT(off, n) ? fl_write_sliced(off, src, n) : -1;
+        return flash_ok && PLAT_DATA_OK(off, n) && !DATA_STORE_HIT(off, n) ? usb_write(off, src, n) : -1;
     return flash_ok && PLAT_DATA_OK(off, n) && !DATA_STORE_HIT(off, n) ? fl_write(off, src, n) : -1;
 #else
     return flash_ok && PLAT_DATA_OK(off, n) && !DATA_STORE_HIT(off, n) ? fl_write(off, src, n) : -1;

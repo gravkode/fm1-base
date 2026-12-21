@@ -600,7 +600,8 @@ void plat_log(const char *line);
  * the rest. Main loop only; a write stops everything for a moment (no flash reads meanwhile: a 256-byte page at a
  * time). An erase (here and the store's) is one window of 8-17 ms with the sound silenced first. An app may ask for
  * felucca-bsp's sliced erase instead (#define FM1B_ERASE_SLICED 1 in app.h, or FM1B_ERASE_SLICED=1 in the environment
- * for one build): windows of about 1 ms, the interrupts and the sound on between them, the sector reading anything
+ * for one build): windows of about 1 ms, the interrupts and the sound on between them (while a computer takes USB audio
+ * of more than 2 channels, 0.5 ms, each placed between two of its packets: device/usb_window.c), the sector reading anything
  * until it is done; a flash part that does not suspend an erase is still waited out in one window, the sound silenced
  * (plat_flash_held counts those).
  * Two more windows for big data, outside the store: PLAT_XDATA0 (16 KiB, just above the app area) and PLAT_XDATA1

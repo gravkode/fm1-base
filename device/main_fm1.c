@@ -282,6 +282,7 @@ static void audio_silence(void)                     /* IRQs off (flash erase): t
 static int data_erase(uint32_t off)
 {
     uint32_t took;
+    usb_window_wait();
     return fl_erase4k_sliced(off, &took, abuf, sizeof abuf / sizeof abuf[0]);
 }
 #endif
@@ -371,6 +372,21 @@ void fm1_timer5_irq(void)
         usb_sx_tick();                              /* a streamed read (files.c): EP1 at every tick, not the poll's 2 kHz,
                                                      * in the render too (meanwhile nothing else but the main loop's
                                                      * pump, with the interrupts off, touches the SIE) */
+#endif
+#if FM1B_ERASE_SLICED && FELUCCA_UAC && FM1B_UAC_CH > 2
+    {   /* a USB audio packet queued by this tick (or, the computer only playing, taken in): a flash window may follow
+         * (usb_window.c) */
+        static uint32_t pkts;
+#if FELUCCA_UAC_OUT
+        const uint32_t now = uac.alt ? uac.pkts : uo.pkts;
+#else
+        const uint32_t now = uac.pkts;
+#endif
+        if (pkts != now) {
+            pkts = now;
+            uac_queued_at = fm1_ticks();
+        }
+    }
 #endif
 #ifdef APP_TICK_FAST
     app_tick_fast();                                /* 10 kHz, nested in the render or not (plat_midi_rt) */
@@ -854,6 +870,26 @@ static int log_frame(const uint8_t *p, uint32_t n)
             continue;                                /* (beyond what the log keeps) */
         log_line_send(plat_ble_log_line(k));
     }
+#if FM1B_UAC_SAW && FELUCCA_UAC && FELUCCA_UAC_OUT
+    {   /* (the bench build) USB audio's losses since the start: in: no packet ready, ring dry, full; out: dry, full;
+         * the flash windows begun without a place between its packets (usb_window.c) */
+        static const char *const L[6] = {"usb in missed ", " dry ", "usb in full ", " late ", "usb out dry ", " full "};
+        const uint32_t v[6] = {uac.missed, uac.underruns, uac.overruns, usb_window_late, uo.underruns, uo.overruns};
+        uint32_t i;
+        for (i = 0; i < 6u; i++) {
+            const char *l = L[i];
+            if (i % 2u == 0u)
+                q = b;
+            while (*l)
+                *q++ = *l++;
+            hexs(q, v[i]);
+            q += 8;
+            *q = 0;
+            if (i % 2u == 1u)
+                log_line_send(b);
+        }
+    }
+#endif
     {
         extern uint32_t lock_max, lock_from;
         static const char *const L[6] = {"gap ", " late ", " tick ", "lock ", " from ", " pc "};

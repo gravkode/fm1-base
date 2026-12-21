@@ -126,10 +126,26 @@
 #define FL_ERASE_SLICED FM1B_ERASE_SLICED
 #if FM1B_ERASE_SLICED
 static int usb_audio_taken(void);          /* (below, after usb.c) */
+/* USB audio of more than 2 channels: windows that fall anywhere lose every packet while an erase lasts, so each is begun
+ * soon after a packet was queued (usb_window.c, with the times measured) */
+#ifndef FM1B_WINDOW_US
+#define FM1B_WINDOW_US 450u               /* such a window's own time (its suspend, the cache and the XIP: ~60 us more) */
+#endif
+#if defined FM1B_UAC_CH && FM1B_UAC_CH > 2
+static void usb_window_wait(void);
+static void usb_window_enter(void);
+#define FLS_SLICE_NOW() (usb_audio_taken() ? FM1B_WINDOW_US : 1000u)
+#else
+#define usb_window_wait() ((void)0)
+#define usb_window_enter() ((void)0)
 #define FLS_SLICE_NOW() (usb_audio_taken() ? 200u : 1000u)   /* an erase or program window's own time: 0.2 ms while a
                                            * computer takes USB audio (it drops a packet past ~0.3 ms with the interrupts
                                            * off, 2026-12-08), else 1 ms: at 0.2 an erase barely progresses, ~60 ms a
                                            * sector, the main loop held up and the card's streams run dry, 2026-12-09 */
+#endif
+#else
+#define usb_window_wait() ((void)0)
+#define usb_window_enter() ((void)0)
 #endif
 #ifndef FLS_SLICES_MAX
 #define FLS_SLICES_MAX 1000u              /* (windows before the rest is held in one: 200 ms of erasing at 200 us) */
@@ -148,9 +164,9 @@ static void cpu2_flash_wait(void);               /* (cpu2.c: the XIP goes off in
 #if FM1B_BACKLIGHT
 /* the backlight lit in every flash window (interrupts off: the tick that dims it stops, perhaps with it dark, and a dark
  * spell of over ~0.5 ms latches the FM-1's backlight driver off until a power-off; plat_fm1.c plat_backlight) */
-#define FM1_FLASH_ENTER() (cpu2_flash_wait(), fm1_lcd_backlight(1))
+#define FM1_FLASH_ENTER() (usb_window_enter(), cpu2_flash_wait(), fm1_lcd_backlight(1))
 #else
-#define FM1_FLASH_ENTER() cpu2_flash_wait()
+#define FM1_FLASH_ENTER() (usb_window_enter(), cpu2_flash_wait())
 #endif
 #if FM1B_ERASE_SLICED
 static void erase_gap(void);                     /* (between an erase's windows: plat_erase_gap's) */
@@ -347,15 +363,30 @@ static int br_pkt(uint32_t pkt, uint32_t now);
 #define FELUCCA_SX_SEND_HOOK br_hook
 #endif
 #include "usb.c"
+/* the interrupts back as f says for 1 us, then off again (returned: as they were). Turned on and off at once, the CPU
+ * takes none: measured, 5.5 ms without a tick */
+static uint32_t irq_open(uint32_t f)
+{
+    const uint32_t t0 = fm1_ticks();
+    irq_restore(f);
+    while (fm1_ticks() - t0 < FM1_TICKS_PER_US)
+        ;
+    return irq_save();
+}
 #if FM1B_ERASE_SLICED
 static int usb_audio_taken(void)
 {
-#if FELUCCA_UAC
+#if FELUCCA_UAC && FELUCCA_UAC_OUT && FM1B_UAC_CH > 2
+    return usb.up && usb.config && (uac.alt || uo.alt);   /* (or plays through it alone: its packets are paced too) */
+#elif FELUCCA_UAC
     return usb.up && usb.config && uac.alt;
 #else
     return 0;
 #endif
 }
+#if defined FM1B_UAC_CH && FM1B_UAC_CH > 2
+#include "usb_window.c"                   /* usb_window_wait: a flash window begun just after a packet was queued */
+#endif
 #endif
 #include "console.c"              /* the USB serial console's bytes for the app (plat_console_*, FM1B_CDC) */
 #ifndef FM1B_TRS
@@ -381,12 +412,13 @@ static void erase_gap(void)
 {
     static uint8_t in;
     const uint32_t now = fm1_ticks();
-    if (!erase_gap_fn || in || now - erase_gap_t < 4000u * FM1_TICKS_PER_US)
-        return;
-    in = 1;
-    erase_gap_fn();
-    erase_gap_t = fm1_ticks();
-    in = 0;
+    if (erase_gap_fn && !in && now - erase_gap_t >= 4000u * FM1_TICKS_PER_US) {
+        in = 1;
+        erase_gap_fn();
+        erase_gap_t = fm1_ticks();
+        in = 0;
+    }
+    usb_window_wait();                       /* (last: the next window follows at once) */
 }
 #else
 void plat_erase_gap(void (*fn)(void)) { (void)fn; }
@@ -397,6 +429,10 @@ static int st_read(uint32_t off, void *dst, uint32_t n)   /* 256-byte IRQ-off wi
     while (n) {
         uint32_t k = n > 256u ? 256u : n, f = irq_save();
         int rc;
+#if defined FM1B_CPU2 && FM1B_CPU2
+        for (rc = 0; rc < 5000 && plat_cpu2_busy(); rc++)
+            f = irq_open(f);                  /* (the second core's job waited for with the interrupts on) */
+#endif
         cpu2_flash_wait();
         rc = FL_FAR(fl_read_ram)(off, d, k);
         irq_restore(f);
@@ -408,6 +444,24 @@ static int st_read(uint32_t off, void *dst, uint32_t n)   /* 256-byte IRQ-off wi
     }
     return 0;
 }
+#if FM1B_ERASE_SLICED
+/* fl_write_sliced, each of its programs begun just after a USB packet was queued (usb_window_wait) */
+static int usb_write(uint32_t off, const void *src, uint32_t n)
+{
+    const uint8_t *s = src;
+    int rc = 0;
+    while (n && !rc) {
+        uint32_t k = FLS_PROG_CHUNK - (off & (FLS_PROG_CHUNK - 1u));
+        k = k < n ? k : n;
+        usb_window_wait();
+        rc = fl_write_sliced(off, s, k);
+        off += k;
+        s += k;
+        n -= k;
+    }
+    return rc;
+}
+#endif
 static int pe_finish(void);               /* (plat_fm1.c: an erase stepped by the main loop, finished first) */
 static int st_erase(uint32_t off)
 {
@@ -431,7 +485,7 @@ static int st_prog(uint32_t off, const void *src, uint32_t n)
         return -8;
 #if FM1B_ERASE_SLICED
     if (usb_audio_taken())
-        return fl_write_sliced(off, src, n);   /* (the main loop's, as st_erase's windows: a save kept USB audio up;
+        return usb_write(off, src, n);         /* (the main loop's, as st_erase's windows: a save kept USB audio up;
                                             * an update's writes stay one window a page, ota_prog) */
 #endif
     return fl_write(off, src, n);
