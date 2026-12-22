@@ -89,6 +89,14 @@ d = dis(dup).replace("f#2", "f")          # (objdump names both "f", the call by
 r = sd.analyse(d, set())
 check("two static functions of one name: the call reaches the one at its address (8 B, not 4,000)", r["main"][0] == 12)
 
+d = dis(dict(BASE, main=BASE["main"] + ["call SPLIT"]))
+at = {ln[:-1]: int(n.split(":")[0], 16) for ln, n in zip(d.splitlines(), d.splitlines()[1:]) if ln.endswith(":")}
+pc = int(next(ln for ln in d.splitlines() if ln.endswith("SPLIT")).split(":")[0], 16)
+d = d.replace("call SPLIT", f"\tcall {at['ble_irq'] - pc - 4}\n        \t}} <ble_irq : {at['ble_irq']:x} >")
+r = sd.analyse(d.replace("sp += -200", "sp += -2000"), set())
+check("a call that ends a conditional block, its target on the next line ('call -60', '} <f : ..>'): followed by its offset",
+      r["main"] == (20 + 100 + 4 + 2000, ["_start", "main", "ble_irq"]))
+
 # ---- the indirect calls (stack_ir.py), each kind of flow
 IR = """
 %struct.ops = type { i32, ptr }
@@ -174,6 +182,85 @@ check("the memory a parameter points to (each's, the caller's @ARR): arr_a and a
       tg.get("each") == {"arr_a", "arr_b"})
 check("a callee not followed (inttoptr): every function whose address is taken, of its signature, said",
       tg.get("lost", set()) >= {"hook_a", "hook_b", "hook_c", "arr_a", "arr_b", "big"} and st["any"] == 1)
+
+# an older LLVM's IR (JieLi's clang): typed pointers, parameters with no names; a field set through the struct around it
+OLD = """
+%struct.in = type { i32, void (i32)* }
+%struct.out = type { i32, %struct.in }
+@o = internal global %struct.out zeroinitializer, align 4
+@mailbox = internal global i32 0, align 4
+define internal void @set() {
+  store void (i32)* @cb_in, void (i32)** getelementptr inbounds (%struct.out, %struct.out* @o, i32 0, i32 1, i32 1), align 4, !tbaa !30
+  store volatile i32 ptrtoint (void (i32)* @job to i32), i32* @mailbox, align 4, !tbaa !34
+  tail call fastcc void @send(%struct.in* null, void (i32)* nonnull @tx, i32 7)
+  ret void
+}
+define internal void @cb_in(i32) {
+  ret void
+}
+define internal void @tx(i32) {
+  ret void
+}
+define internal void @job(i32) {
+  ret void
+}
+define internal void @ram(i32) {
+  ret void
+}
+define internal void @other(i8*) {
+  ret void
+}
+define internal void @poll(%struct.in* nocapture readonly) {
+  %2 = getelementptr inbounds %struct.in, %struct.in* %0, i32 0, i32 1
+  %3 = load void (i32)*, void (i32)** %2, align 4, !tbaa !31
+  tail call void %3(i32 1) #1
+  ret void
+}
+define internal fastcc void @send(%struct.in* nocapture readnone, void (i32)* nocapture, i32) unnamed_addr #0 {
+  tail call void %1(i32 %2) #1
+  ret void
+}
+define internal fastcc i8* @fl_far(i8*) unnamed_addr #0 {
+  %2 = alloca i8*, align 4
+  %3 = bitcast i8** %2 to i8*
+  call void @llvm.lifetime.start(i64 4, i8* nonnull %3)
+  store volatile i8* %0, i8** %2, align 4, !tbaa !33
+  %4 = load volatile i8*, i8** %2, align 4, !tbaa !33
+  ret i8* %4
+}
+define internal void @long_call() {
+  %1 = tail call fastcc i8* @fl_far(i8* bitcast (void (i32)* @ram to i8*)) #2
+  %2 = bitcast i8* %1 to void (i32)*
+  tail call void %2(i32 5) #1
+  ret void
+}
+define internal void @never_set(void (i32)** %0) {
+  %2 = load void (i8*)*, void (i8*)** @unset, align 4, !tbaa !33
+  tail call void %2(i8* null) #1
+  ret void
+}
+@unset = internal global void (i8*)* null, align 4
+@kept = internal global void (i8*)* @other, align 4
+!12 = !{!"any pointer", !14, i64 0}
+!13 = !{!"int", !14, i64 0}
+!14 = !{!"omnipotent char", !15, i64 0}
+!15 = !{!"Simple C/C++ TBAA"}
+!30 = !{!32, !12, i64 8}
+!31 = !{!35, !12, i64 4}
+!32 = !{!"out", !13, i64 0, !35, i64 4}
+!33 = !{!12, !12, i64 0}
+!34 = !{!13, !13, i64 0}
+!35 = !{!"in", !13, i64 0, !12, i64 4}
+"""
+tg, st = sd.stack_ir.targets([OLD])
+check("typed pointers: a field stored through the struct around it (out.in.cb), read through the inner one: cb_in found",
+      "cb_in" in tg.get("poll", set()) and "tx" not in tg["poll"])
+check("a parameter with no name (%1) of a function only called by its name: tx alone, not the job a register holds",
+      tg.get("send") == {"tx"})
+check("the far call through a function's own local and a cast: ram alone", tg.get("long_call") == {"ram"})
+check("a pointer nobody is seen to set: every function of its signature whose address is taken, said",
+      tg.get("never_set") == {"other"} and st.get("none_in") == ["never_set"])
+check("another signature (i8*) is no other call's target", [k for k, v in tg.items() if "other" in v] == ["never_set"])
 
 # ---- tools/build.py: the stacks of fm1.toml in the linker script
 build.OUT = Path(__file__).resolve().parent / "build" / "stack_depth_test"

@@ -45,6 +45,7 @@ PUSH = re.compile(r"\[--sp\] = \{([^}]*)\}")
 PUSH1 = re.compile(r"\[--sp\] = (r\d+|rets|reti|retx|rete|psr|icfg)\b")
 SPSUB = re.compile(r"^sp \+= -(\d+)$")
 SPVAR = re.compile(r"^sp (?:[-+]?=) r\d+|^sp = r\d+")
+SPLIT = re.compile(r"^(call|goto) (-?\d+)$")
 CALL = re.compile(r"^call -?\d+ <([\w.$]+)(\+0x[0-9A-Fa-f]+)? : ([0-9a-f]+) >")
 GOTO = re.compile(r"^goto -?\d+ <([\w.$]+)(\+0x[0-9A-Fa-f]+)? : ([0-9a-f]+) >")
 CALLR = re.compile(r"^call r\d+")
@@ -118,6 +119,7 @@ def word_table_end(last, load, at):
 
 def parse(dis):
     """-> {name: {addr, frame, calls, indirect, refs, var}}; calls: (name, whole, addr) of each call and tail call"""
+    split = []                                   # (a conditional block's last instruction: its target on a later line)
     fns, cur, name, prev, tab, last, words_to, hist = {}, None, None, "", None, [], 0, []
     for ln in dis.splitlines():
         m = FN.match(ln)
@@ -171,6 +173,9 @@ def parse(dis):
         elif g:
             if g.group(2) is None and g.group(1) != name.split("#")[0]:      # (a tail call: another function's first address)
                 cur["calls"].add((g.group(1), True, int(g.group(3), 16)))
+        elif SPLIT.match(text):                  # ('call -60' then '} <f : 20009f4 >': by the offset, from its end on)
+            w = SPLIT.match(text)
+            split.append((name, w.group(1), a + len(raw) + int(w.group(2))))
         elif CALLR.match(text):
             cur["indirect"] = "call"
         elif GOTOR.match(text) and TABLE.search(prev):
@@ -180,6 +185,11 @@ def parse(dis):
         else:
             cur["refs"].update(int(ad, 16) for _, ad in REF.findall(text))
         prev = text
+    first = {v["addr"]: k for k, v in fns.items()}
+    for name, op, addr in split:
+        to = first.get(addr)
+        if op == "call" or (to and to != name):  # (a goto: a tail call when it leaves for another function's start)
+            fns[name]["calls"].add((to.split("#")[0] if to else f"{addr:x}", True, addr))
     return fns
 
 
@@ -259,7 +269,7 @@ def analyse(dis, words, irs=None, bounds=None):
             notes["var"].add(f)
         best, path = 0, []
         p2 = onpath | {f}
-        for c in callees(f):
+        for c in sorted(callees(f)):             # (in one order: the same path said every time)
             d, p = depth(c, p2)
             if d > best:
                 best, path = d, p

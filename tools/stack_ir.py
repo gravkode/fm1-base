@@ -166,12 +166,30 @@ class Flow:
         self.edges = {}                          # key -> {key}: key's functions include the other's
         self.escaped, self.taken = set(), set()
         self.pa_any = set()                      # (a parameter's memory some caller's pointer is not followed to)
+        self.lost = set()                        # (a key something not followed also reaches: any escaped function)
+        self.private = set()                     # (a local only its own function loads and stores: nobody else's)
 
     def add(self, key, fn):
         self.direct.setdefault(key, set()).add(fn)
 
     def link(self, dst, src):
         self.edges.setdefault(dst, set()).add(src)
+
+    def closed(self, keys, esc):
+        """True: all that reaches these keys was followed, so an escaped function cannot be among it. A parameter of a
+        function only called by its name, what a function returns, a local nobody else sees; memory never is"""
+        seen, todo = set(), list(keys)
+        while todo:
+            k = todo.pop()
+            if k in seen or k[0] == "F":
+                continue
+            seen.add(k)
+            f = k[1] if len(k) > 1 else None
+            if k in self.lost or not (k[0] == "P" and f in self.funcs and f not in self.taken and f not in esc
+                                      or k[0] == "R" and f in self.funcs or k[0] == "L" and k in self.private):
+                return False
+            todo.extend(self.edges.get(k, ()))
+        return bool(seen or keys)
 
     def solve(self):
         memo = {}
@@ -198,8 +216,38 @@ def ir_types(args):
     return tuple(out)
 
 
+# an older LLVM's typed pointers (JieLi's clang: 'void (i32)*', 'i8* bitcast (void (i32)* @f to i8*)'), read as the
+# opaque ones the rest of this file knows: every 'T*' is 'ptr', a cast from pointer to pointer the pointer itself
+_AGG = r"\[(?:[^\[\]]|\[(?:[^\[\]]|\[[^\[\]]*\])*\])*\]|<?\{[^{}]*\}>?|<[^<>]*>"
+TPTR = re.compile(r'(?:%"[^"]+"|%[\w.$]+|\bi\d+|\b(?:float|double|half|void|ptr)\b|' + _AGG + r")(?: ?\([^()]*\))?\*+")
+CASTC = re.compile(r"\bbitcast \(ptr ((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?) to ptr\)")
+CASTI = re.compile(r"^(\s*%[\w.$]+ = )bitcast ptr (\S+) to ptr\b")
+
+
+def opaque(text):
+    if not re.search(r"\w\*[ ,)]", text):
+        return text
+    out = []
+    for ln in text.splitlines():
+        if "*" in ln:
+            for rx, to in ((TPTR, "ptr"), (CASTC, r"\1")):
+                n = 1
+                while n:                         # (from the innermost out: a pointer in a function's type first)
+                    ln, n = rx.subn(to, ln)
+            ln = CASTI.sub(r"\1select i1 true, ptr \2, ptr \2", ln)
+        m = DEF.match(ln)
+        if m:                                    # (its parameters have no names there: %0, %1.. in their order)
+            ps, k = [x for x in split_top(m.group(3)) if x], 0
+            for i, x in enumerate(ps):
+                if x != "..." and not x.split()[-1].startswith("%"):
+                    ps[i], k = f"{x} %{k}", k + 1
+            ln = ln[:m.start(3)] + ", ".join(ps) + ln[m.end(3):]
+        out.append(ln)
+    return "\n".join(out)
+
+
 def module(text, flow):
-    lines = text.splitlines()
+    lines = opaque(text).splitlines()
     named, tags, defs, tnames = {}, {}, set(), {}
     for ln in lines:
         m = NAMED.match(ln)
@@ -214,8 +262,14 @@ def module(text, flow):
         m = DEF.match(ln)
         if m:
             defs.add(m.group(2))
+    tags[" nodes"] = {}                          # (a type's node: its members' nodes, offsets and names)
+    for ln in lines:
+        m = TNAME.match(ln)
+        if m:
+            tags[" nodes"][m.group(1)] = [(n, int(o), tnames.get(n, ""))
+                                          for n, o in re.findall(r"!(\d+), i64 (\d+)", ln.split("=", 1)[1])]
     lay = Layout(named)
-    for k, (b, a, o) in list(tags.items()):
+    for k, (b, a, o) in [x for x in tags.items() if x[0] != " nodes"]:
         tags[k] = (b, a, o, tnames.get(b, ""), tnames.get(a, ""))
     fnames = defs | {m.group(1) for ln in lines if ln.startswith("declare ")
                      for m in [re.search(r'@"?([\w.$]+)"?\(', ln)] if m}
@@ -329,6 +383,15 @@ def mem_keys(addr, tag, defs_of, tags, load=False):
             keys.add(("ANY",))
     if struct:                                   # (a struct path: named, or anonymous "")
         keys.add(("ON", t[3], t[2]) if t[3] else ("O?", t[2]))
+        node, off, nodes = t[0], t[2], tags.get(" nodes", {})
+        while node != t[1] and nodes.get(node):  # (a.b.f is the field of a and of b: a pointer to the b reads it too)
+            at = max((o for _, o, _ in nodes[node] if o <= off), default=None)
+            if at is None:
+                break
+            node, _, name = next(x for x in nodes[node] if x[1] == at)
+            off -= at
+            if node != t[1] and nodes.get(node):
+                keys.add(("ON", name, off) if name else ("O?", off))
     return keys
 
 
@@ -385,7 +448,32 @@ def trace1(v, f, defs_of, tags, fnames, depth):
     return {("ANY",)}
 
 
+LOCAL = re.compile(r"^\s*(?:%[\w.$]+ = load (?:volatile )?\w+, ptr (%[\w.$]+)|store (?:volatile )?ptr [^ ]+, ptr (%[\w.$]+))(?:,|$)")
+
+
+def private(f, lines, defs_of):
+    """the locals (alloca) whose address only a load, a store to it or a lifetime mark takes"""
+    out = {v for v, d in defs_of.items() if d[0] == "ins" and d[1].startswith("alloca ")}
+    alias = {}
+    for v, d in defs_of.items():                 # (the old compiler's cast of a local, opaque()'s select of one value)
+        m = re.match(r"^select i1 true, ptr (%[\w.$]+), ptr \1$", d[1]) if d[0] == "ins" else None
+        if m and m.group(1) in out:
+            alias[v] = m.group(1)
+    names = out | set(alias)
+    for ln in lines:
+        a = ASSIGN.match(ln)
+        if a and a.group(1) in names or "@llvm.lifetime." in ln:
+            continue
+        m = LOCAL.match(ln)
+        ok = (m.group(1) or m.group(2)) if m else None
+        for v in re.findall(r"%[\w.$]+", ln):
+            if v in names and (v != ok or ln.count(v) != 1 and len(re.findall(re.escape(v) + r"(?![\w.$])", ln)) != 1):
+                out.discard(alias.get(v, v))
+    return {("L", f, v) for v in out}
+
+
 def body(flow, f, lines, defs_of, tags, fnames, defs):
+    flow.private |= private(f, lines, defs_of)
     for ln in lines:
         handled = set()
         ln = CALL_ATTR.sub("", ln) if "call " in ln or "invoke " in ln else ln
@@ -440,6 +528,8 @@ def body(flow, f, lines, defs_of, tags, fnames, defs):
                         flow.add(("P", callee, i), k[1])
                     elif k != ("ANY",):
                         flow.link(("P", callee, i), k)
+                    else:
+                        flow.lost.add(("P", callee, i))
         s = re.match(r"^\s*store (?:volatile )?ptr (.+?), ptr (.+?)(?:, align \d+)?(?:, !tbaa !(\d+))?(?:, !.*)?$", ln)
         acc = tags.get(s.group(3), (0, 0, 0, "", ""))[4] if s and s.group(3) else ""
         if s and not re.match(r"^p\d ", acc):     # (a data pointer's store, 'p1 int': no function's address)
@@ -454,6 +544,8 @@ def body(flow, f, lines, defs_of, tags, fnames, defs):
                         flow.add(d, k[1])
                     elif k != ("ANY",):
                         flow.link(d, k)
+                    else:
+                        flow.lost.add(d)
                 if not dst:
                     if k[0] == "F":
                         flow.escaped.add(k[1])
@@ -468,6 +560,8 @@ def body(flow, f, lines, defs_of, tags, fnames, defs):
                     handled.add(k[1])
                 elif k != ("ANY",):
                     flow.link(("R", f.split("#")[0]), k)
+                else:
+                    flow.lost.add(("R", f.split("#")[0]))
         a = ASSIGN.match(ln)
         if a and re.match(r"(phi|select) ", a.group(2)):
             for n in FREF.findall(a.group(2)):
@@ -519,10 +613,14 @@ def targets(texts):
                     stats["any_in"].append(f)
                     cand = flow.taken
                 else:
-                    cand = set(esc)
+                    cand = set() if flow.closed(keys, esc) else set(esc)
                     for k in keys:
                         cand |= sets.get(k, set())
                 hit = {g for g in cand if g in flow.funcs and sig_match(sig, flow.funcs[g]["sig"])}
+                if not hit:                      # (it calls something: what it was followed to is not all)
+                    stats["none"] = stats.get("none", 0) + 1
+                    stats.setdefault("none_in", []).append(f)
+                    hit = {g for g in flow.taken if g in flow.funcs and sig_match(sig, flow.funcs[g]["sig"])}
                 reach |= hit
                 for g in hit:
                     for i in info.get("iargs", {}).get(n, ()):
