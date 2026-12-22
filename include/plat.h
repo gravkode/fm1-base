@@ -870,14 +870,16 @@ int plat_store_room(void);
  * record, so an app keeps its numbering from one release to the next. */
 
 /* The companion's files (fm1.toml companion = true, app.h APP_FILES: docs/COMPANION.md): what app_file says of file i.
- * kind PLAT_FK_*, flags PLAT_FF_* (PLAYING: written and deleted while the app is busy too); size its bytes now (0:
- * empty), room the most it takes; name unique among the app's files (31 characters at most) */
+ * kind PLAT_FK_*, flags PLAT_FF_* (PLAYING: written and deleted while the app is busy too; OPEN: the app has it open now,
+ * maybe with edits nobody has saved: a write or a delete puts them away, so a page may ask first); size its bytes now
+ * (0: empty), room the most it takes; name unique among the app's files (31 characters at most) */
 enum { PLAT_FK_OTHER, PLAT_FK_PROJECT, PLAT_FK_PRESET, PLAT_FK_SAMPLE, PLAT_FK_BANK, PLAT_FK_PATTERN, PLAT_FK_SETTINGS,
        PLAT_FK_TEXT, PLAT_FK_LOG };
 #define PLAT_FF_READ 1u
 #define PLAT_FF_WRITE 2u
 #define PLAT_FF_DELETE 4u
 #define PLAT_FF_PLAYING 8u
+#define PLAT_FF_OPEN 16u
 typedef struct {
     const char *name;
     uint8_t kind, flags;

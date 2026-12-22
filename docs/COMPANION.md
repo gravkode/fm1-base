@@ -105,7 +105,8 @@ malformed request, 9 an unknown operation.
 | 6 delete | u16 index | (nothing) |
 
 kind: 0 other, 1 project, 2 preset, 3 sample, 4 bank, 5 pattern, 6 settings, 7 text, 8 log. flags: bit 0 readable,
-1 writable, 2 deletable, 3 written while playing too (not refused when busy). size 0: empty. CRC-32 is zlib's.
+1 writable, 2 deletable, 3 written while playing too (not refused when busy), 4 open in the app now (it may have edits not
+saved yet, which a write or a delete puts away). size 0: empty. CRC-32 is zlib's.
 
 A read is by offset: resumable as it is, any chunk again. A write: begin with the whole file's size and CRC-32, the data
 in order, commit. The device keeps a running CRC-32 of what came, and at commit the app's copy is made current only if
