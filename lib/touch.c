@@ -14,6 +14,7 @@
 static uint8_t touch_live;
 static int8_t touch_c, touch_s;
 static uint32_t touch_held;              /* state: the sensed keys held (from the events) */
+static uint32_t touch_new;                         /* pressed in the last touch_poll, let go in it too or not: held till the next */
 static uint8_t touch_v[NKEYS];
 
 /* Velo's settings, as MONK-1 and CTL-1 use them; the curve's exponent x 2 at +5, / 2 at -5 */
@@ -126,9 +127,11 @@ int touch_down(uint32_t key) { return key < NKEYS && touch_live && sn_key[key].s
 void touch_poll(void)
 {
     touch_ev_t e;
+    touch_new = 0;
     while (touch_take(&e)) {
         if (e.type == TOUCH_PRESS) {
             touch_held |= 1u << e.key;
+            touch_new |= 1u << e.key;
             touch_v[e.key] = e.vel;
         } else {
             touch_held &= ~(1u << e.key);
@@ -143,7 +146,7 @@ uint32_t touch_keys(void)
         return k;
     for (i = 0; i < NKEYS; i++)
         mask |= (uint32_t)sense_is_analog(i) << i;
-    return (k & ~mask) | touch_held | plat_remote_keys();   /* (remote keys: as pressed, no reading) */
+    return (k & ~mask) | touch_held | touch_new | plat_remote_keys();   /* (remote keys: as pressed, no reading) */
 }
 uint8_t touch_vel(uint32_t key)
 {

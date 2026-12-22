@@ -323,6 +323,13 @@ static int lights_glow;
 
 uint32_t plat_ms(void) { return now_ms; }
 uint32_t plat_buttons(void) { return held_btn | mirror_in_buttons(); }   /* (+ the host's: the mirror's remote) */
+static uint32_t blip_btn;                        /* a script's blip: pressed and let go between two frames */
+uint32_t plat_buttons_pressed(void)
+{
+    uint32_t p = blip_btn;
+    blip_btn = 0;
+    return p;
+}
 uint32_t plat_keys(void) { return held_keys | mirror_in_keys(); }
 static uint32_t plat_remote_keys(void) { return 0; }   /* (the device's remote control: the script is this one's) */
 int32_t plat_enc(int role)
@@ -3794,6 +3801,15 @@ int main(int argc, char **argv)
 #endif
         if (!strcmp(cmd, "wait"))
             run_ms((uint32_t)atoi(a));
+        else if (!strcmp(cmd, "blip")) {         /* (a tap shorter than a frame: only its press is known) */
+            int i = find_name(BTN_N, NB, a);
+            if (i < 0) {
+                printf("line %d: no button %s\n", lineno, a);
+                return 2;
+            }
+            blip_btn |= 1u << i;
+            run_ms(40);
+        }
         else if (!strcmp(cmd, "press") || !strcmp(cmd, "release") || !strcmp(cmd, "tap")) {
             int i = find_name(BTN_N, NB, a);
             if (i < 0) {

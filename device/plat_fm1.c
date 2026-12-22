@@ -58,6 +58,15 @@ uint32_t plat_buttons(void)
     return out | remote.btn | mirror_in_buttons();
 }
 
+uint32_t plat_buttons_pressed(void)              /* (the panel's own: the remotes' come one frame at a time, all seen) */
+{
+    uint32_t raw = fm1_input_edges(0), out = 0, i;
+    for (i = 0; i < NB; i++)
+        if (raw & (1u << panel.btn[i]))
+            out |= 1u << i;
+    return out;
+}
+
 uint32_t plat_keys(void) { return (fm1_in.notes | remote.keys | mirror_in_keys()) & ((1u << NKEYS) - 1u); }
 static uint32_t plat_remote_keys(void) { return remote.keys | mirror_in_keys(); }   /* both remotes (lib/touch.c: kept on touch-read keys) */
 

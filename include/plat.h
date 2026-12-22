@@ -66,6 +66,8 @@ static inline int32_t clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ?
 
 uint32_t plat_ms(void);
 uint32_t plat_buttons(void);           /* held: bit B_* */
+uint32_t plat_buttons_pressed(void);   /* pressed since the last call, whether still held or not: one let go again before
+                                        * plat_buttons was asked (a frame drawn long, under a heavy render) is not lost */
 uint32_t plat_keys(void);              /* held: bit k = key k (0 = F3) */
 int32_t plat_enc(int role);            /* detents since the last call, + = clockwise; EN_* */
 uint32_t plat_master(void);            /* MASTER pot's position, 0..4096 (the render gets it as a gain: APP_GAIN) */
