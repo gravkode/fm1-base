@@ -32,6 +32,15 @@ static inline void uac_route_in(int32_t *in, uint32_t n)
 #endif
 }
 
+#if FELUCCA_UAC_OUT
+/* the render and the computer's audio together can pass 24 bits (each can be near full scale), and the I2S takes the
+ * low 24 of the 32: it would wrap round, a loud crackle. Held at full scale instead */
+static inline int32_t uac_full_scale(int32_t v)
+{
+    return v > 8388607 ? 8388607 : v < -8388608 ? -8388608 : v;
+}
+#endif
+
 /* o: n stereo frames of the render (24-bit, as the I2S takes them; at 4096 when full, else at gain); gain: MASTER's gain
  * (APP_GAIN), put on after the tap when full; master: MASTER's position 0..4096; play_q12: the computer's audio's level,
  * 0 muted .. 4096 as sent; route: the app had the computer's audio as its input (plat_usb_audio_route), none added */
@@ -60,12 +69,19 @@ static inline void uac_mix(int32_t *o, uint32_t n, uint32_t gain, uint32_t maste
             const float g0 = last < 0.0f ? g : last, d = (g - g0) / (float)n;
             uint32_t i;
             for (i = 0; i < n; i++) {
-                const float gi = g0 + d * (float)(i + 1u);
+                const float gi = g0 + d * (float)(i + 1u);      /* (after MASTER: held at full scale below) */
                 o[2u * i] = (int32_t)((float)o[2u * i] * gi);
                 o[2u * i + 1u] = (int32_t)((float)o[2u * i + 1u] * gi);
             }
         }
         last = g;                                   /* (not full too: the app's render was at it) */
+#if FELUCCA_UAC_OUT
+        if (!route) {
+            uint32_t i;
+            for (i = 0; i < 2u * n; i++)
+                o[i] = uac_full_scale(o[i]);
+        }
+#endif
     }
 }
 #endif

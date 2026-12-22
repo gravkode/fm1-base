@@ -3147,6 +3147,9 @@ static void sim_render(int32_t *blk)            /* one APP_BLOCK-frame block, as
             }
         }
         last = g;
+        if (FM1B_UAC_OUT && usb_play_buf && !route)   /* (the sum held at full scale, as uac_mix.h) */
+            for (k = 0; k < 2u * APP_BLOCK; k++)
+                blk[k] = blk[k] > 8388607 ? 8388607 : blk[k] < -8388608 ? -8388608 : blk[k];
     }
     dt = now_ns() - t0;
     render_ns_total += dt;

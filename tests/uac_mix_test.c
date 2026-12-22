@@ -39,6 +39,25 @@ static void check(int ok, const char *what, long got, long want)
         fails++;
     }
 }
+#if FELUCCA_UAC_OUT
+/* the render and the computer's audio near full scale, together past 24 bits: held at full scale, never wrapped round */
+static void loud(int32_t app, int32_t pc, int full)
+{
+    int32_t o[2u * N];
+    uint32_t i;
+    UA_RING();
+    UO_RING();
+    for (i = 0; i < N; i++) {
+        o[2u * i] = o[2u * i + 1u] = app;
+        uo_ring[(uo_w + i) & (UO_N - 1u)] = (uint32_t)(uint16_t)pc | (uint32_t)(uint16_t)pc << 16;
+    }
+    uo_w += N;
+    uac_mix(o, N, 4096, 4096, full, 4096, 0);
+    for (i = 0; i < 2u * N; i++)
+        check(o[i] <= 8388607 && o[i] >= -8388608, "loud: inside 24 bits", o[i], app < 0 ? -8388608 : 8388607);
+    ua_r = ua_w;
+}
+#endif
 static int near(long a, long b) { return a - b < 2 && b - a < 2; }
 
 #if FELUCCA_UAC_OUT
@@ -174,6 +193,9 @@ int main(void)
     block(1024, 2048, 1, 0, &l, &r, &rec);
     check(near(l, APP / 4), "full, muted: MASTER over the app", l, APP / 4);
     check(rec == rec_app, "full, muted: the recording", rec, rec_app);
+
+    for (uint32_t i = 0; i < 64u; i++)  /* (64 blocks: the ring's older frames out, the loud ones in) */
+        loud(i < 32u ? 8000000 : -8000000, i < 32u ? 32000 : -32000, i & 1u);
 
     uo.alt = 0;                         /* the computer stopped playing: the app alone */
     block(4096, 4096, 0, 4096, &l, &r, &rec);
