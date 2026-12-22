@@ -81,7 +81,9 @@ void app_blit_filter(uint16_t *px, uint32_t n);
 #else
 #define CV_FILTER(p, n) ((void)0)
 #endif
-static void cv_begin(uint32_t w, uint32_t h, uint16_t bg)
+/* a strip begun and sent without the app's gap: for the platform's own screens (sys_text.c), the crash screen above all,
+ * where nothing of the app may run again */
+static void cv_clear(uint32_t w, uint32_t h, uint16_t bg)
 {
     uint32_t i, n;
     if (w * h > CV_MAX) {
@@ -89,8 +91,6 @@ static void cv_begin(uint32_t w, uint32_t h, uint16_t bg)
         cv_cuts++;                  /* (asked taller than the canvas: its foot missing; the host run expects none) */
     }
     lcd_sync();                     /* the last blit may still read cv_px */
-    CV_GAP();                       /* (before a strip is drawn too: drawing one takes 20-40 ms under a heavy render, a new
-                                     * note's first card read waited it out, 2026-12-09) */
     cv_w = w;
     cv_h = h;
     cv_oy = cv_y0 = 0;
@@ -98,6 +98,14 @@ static void cv_begin(uint32_t w, uint32_t h, uint16_t bg)
     n = w * h;
     for (i = 0; i < n; i++)
         cv_px[i] = swap16(bg);
+}
+
+static void cv_begin(uint32_t w, uint32_t h, uint16_t bg)
+{
+    lcd_sync();
+    CV_GAP();                       /* (before a strip is drawn too: drawing one takes 20-40 ms under a heavy render, a new
+                                     * note's first card read waited it out, 2026-12-09) */
+    cv_clear(w, h, bg);
 }
 
 /* X0X: draw the next things as if the canvas were rows y0 .. y0+h-1 alone (one band of a
@@ -108,10 +116,15 @@ static void cv_band(int32_t y0, int32_t h)
     cv_y1 = y0 + h;
 }
 
-static void cv_blit(uint32_t x, uint32_t y)
+static void cv_send(uint32_t x, uint32_t y)
 {
     CV_FILTER(cv_px, cv_w * cv_h);
     lcd_blit(x, y, cv_w, cv_h, cv_px);
+}
+
+static void cv_blit(uint32_t x, uint32_t y)
+{
+    cv_send(x, y);
     CV_GAP();
 }
 

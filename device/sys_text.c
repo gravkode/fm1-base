@@ -20,7 +20,7 @@ static int32_t sys_w(int face, const char *s) { return text_w(sys_face(face), s)
 static void sys_text(int32_t x, int32_t y, int face, const char *s, uint16_t c) { cv_text(x, y, sys_face(face), s, c); }
 #endif
 
-/* one-shot: text in a box, cleared to black, blitted (draw_text_box with a face) */
+/* one-shot: text in a box, cleared to black, blitted (draw_text_box with a face); without the app's gap (cv_clear) */
 static void sys_box(uint32_t x, uint32_t y, uint32_t w, int face, const char *s, uint16_t c, int align)
 {
     int32_t tw = sys_w(face, s), tx = 0;
@@ -31,11 +31,11 @@ static void sys_box(uint32_t x, uint32_t y, uint32_t w, int face, const char *s,
         tx = (int32_t)w - tw;
     for (r0 = 0; r0 < h; r0 += n) {         /* (in passes when the face is taller than the canvas: an app's small one) */
         n = h - r0 < rows ? h - r0 : rows;
-        cv_begin(w, n, C_BLACK);
+        cv_clear(w, n, C_BLACK);
         cv_oy = -(int32_t)r0;
         sys_text(tx, 0, face, s, c);
         cv_oy = 0;
-        cv_blit(x, y + r0);
+        cv_send(x, y + r0);
     }
     lcd_sync();
 }
