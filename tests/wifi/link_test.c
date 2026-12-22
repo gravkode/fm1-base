@@ -8,6 +8,8 @@
  *   tempo     a change on either node reaches the other; the beat stays continuous
  *   phase     both nodes' beats agree within 0.2 ms of a beat's time, with clocks 7 s and -3 s apart
  *   start     start / stop reaches the other node, the later time stamp wins
+ *   busy      a node whose main loop comes round every 8..26 ms (an FM-1 in a full pattern) and knows when each datagram
+ *             arrived: both clocks stay within 0.3 ms, and Ableton's own median of its pongs is right too
  *   leave     BYEBYE and a silent peer (the ttl) drop it from the count
  * Exit status: the number of failed checks. */
 #include <math.h>
@@ -81,25 +83,33 @@ static int net_send(void *ctx, uint32_t ip, uint16_t port, const uint8_t *p, uin
 }
 
 static int64_t host(int i) { return T + ofs[i]; }
+static int busy = -1, told = 1;                    /* the node that reads its datagrams once a pass; it knows their arrival */
+static int64_t pass_at;
 
 static void run(int64_t us)                        /* advance true time, 1 ms polls, deliveries in time order */
 {
     int64_t end = T + us;
     while (T < end) {
         int i, j;
+        int pass;
         T += 100;
+        pass = T >= pass_at;
+        if (pass)
+            pass_at = T + 8000 + rnd(18000);
         for (j = 0; j < qn;) {
-            if (q[j].at <= T) {
+            if (q[j].at <= T && (q[j].to != busy || pass)) {
                 struct dg d = q[j];
                 q[j] = q[--qn];
-                if (alive[d.to])
+                if (alive[d.to] && d.to == busy && told)
+                    lk_rx_at(&node[d.to], host(d.to), d.at + ofs[d.to], d.ip, d.port, d.b, d.n);
+                else if (alive[d.to])
                     lk_rx(&node[d.to], host(d.to), d.ip, d.port, d.b, d.n);
             } else {
                 j++;
             }
         }
         for (i = 0; i < NN; i++)
-            if (alive[i])
+            if (alive[i] && (i != busy || pass))
                 lk_poll(&node[i], host(i));
     }
 }
@@ -286,12 +296,80 @@ static void t_older_joins_back(void)
     CHECK(fabs(beat_diff_us(0, 1)) < 200, "older session wins: beats agree, %.1f us", beat_diff_us(0, 1));
 }
 
+/* what Ableton's library makes of node 1's pongs (Measurement.hpp: the median of every point), less the truth, us */
+static double ableton_median(void)
+{
+    static const uint8_t head[9] = {'_', 'l', 'i', 'n', 'k', '_', 'v', 1, 1};
+    double v[128], x;
+    int64_t pgt = 0, gt;
+    int n = 0, i, j;
+    while (n < 100) {
+        uint8_t b[64];
+        struct wr w = {b, 0};
+        int64_t ht = T, at = T + 300;
+        memcpy(b, head, 9);
+        w.n = 9;
+        wkey(&w, K_HT, 8), w64(&w, ht);
+        if (pgt)
+            wkey(&w, K_PGT, 8), w64(&w, pgt);
+        T = at + 1000 + rnd(24000);               /* (its main loop comes to it) */
+        qn = 0;
+        lk_rx_at(&node[1], host(1), told ? at + ofs[1] : host(1), node[0].cfg.ip, node[0].cfg.port, b, w.n);
+        if (qn != 1)
+            return 1e9;
+        gt = r64(q[0].b + 9 + 16 + 8);
+        T += 300;
+        v[n++] = (double)gt - (double)(T + ht) / 2.;
+        if (pgt)
+            v[n++] = (double)(gt + pgt) / 2. - (double)ht;
+        pgt = gt;
+    }
+    for (i = 1; i < n; i++)
+        for (x = v[i], j = i; j && v[j - 1] > x; j--)
+            v[j] = v[j - 1], v[j - 1] = x;
+    return (v[n / 2] + v[n / 2 - 1]) / 2. - (double)(ghost(&node[1], ofs[1]));   /* (ghost of true time 0) */
+}
+static void t_busy(void)
+{
+    double worst[2] = {0, 0}, med[2];
+    for (told = 0; told < 2; told++) {
+        int i;
+        memset(node, 0, sizeof node);
+        memset(alive, 0, sizeof alive);
+        qn = 0;
+        T = 1000000;
+        ofs[0] = 0, ofs[1] = 5000000;
+        busy = 1;
+        pass_at = 0;
+        start(0, 120);
+        run(2000000);
+        start(1, 90);
+        run(8000000);
+        CHECK(lk_peers(&node[0]) == 1 && lk_peers(&node[1]) == 1 && lk_session(&node[0]) == lk_session(&node[1]), "busy: one session (arrivals %d)", told);
+        for (i = 0; i < 600; i++) {               /* a minute */
+            double d;
+            run(100000);
+            d = fabs(beat_diff_us(0, 1));
+            worst[told] = d > worst[told] ? d : worst[told];
+        }
+        med[told] = ableton_median();
+        busy = -1;
+    }
+    told = 1;
+    CHECK(worst[1] < 300., "busy: the beats %.0f us apart at worst", worst[1]);
+    CHECK(fabs(med[1]) < 700., "busy: Ableton's median of its pongs %.0f us off", med[1]);
+    CHECK(worst[0] > 2000. && fabs(med[0]) > 2000., "busy: without the arrivals %.0f us and %.0f us (or this test shows nothing)", worst[0], med[0]);
+    printf("link_test: a busy main loop: the beats %.0f us apart at worst (%.0f without the arrivals), Ableton's median %.0f us off (%.0f)\n",
+           worst[1], worst[0], med[1], med[0]);
+}
+
 int main(void)
 {
     t_math();
     t_wire();
     t_session();
     t_older_joins_back();
+    t_busy();
     printf("link_test: %d checks, %d failed\n", checks, fails);
     return fails;
 }

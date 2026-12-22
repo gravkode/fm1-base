@@ -111,6 +111,8 @@ void lk_init(struct lk_node *k, const struct lk_cfg *cfg, uint32_t seed, int32_t
 void lk_enable(struct lk_node *k, int on, int64_t now);        /* on: a new session of our own; off: bye-bye */
 void lk_set_addr(struct lk_node *k, uint32_t ip, uint16_t port); /* the network changed (0: gone) */
 void lk_rx(struct lk_node *k, int64_t now, uint32_t ip, uint16_t port, const uint8_t *p, uint32_t n);
+/* the same for a datagram that arrived at at (host us) and is read only now: a measurement counts from the arrival */
+void lk_rx_at(struct lk_node *k, int64_t now, int64_t at, uint32_t ip, uint16_t port, const uint8_t *p, uint32_t n);
 void lk_poll(struct lk_node *k, int64_t now);                  /* timers: broadcast, measurement, peers' ttl */
 
 /* the session, at host time t */

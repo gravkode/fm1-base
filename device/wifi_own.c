@@ -67,6 +67,9 @@ static uint32_t wifi_rxb[(OWN_RX_MAX + 8u) / 4u + 1u];
 /* ---- time: microseconds for the IP layer and Link (int64, no 64-bit division) */
 #ifdef PLAT_HOST
 static int64_t own_us(void) { return (int64_t)plat_ms() * 1000; }   /* (the simulator's own time, as its scripts run it) */
+#if FM1B_USB_NET
+static int64_t own_us_of(uint32_t t24) { return own_us() - (plat_ticks24() - t24) / PLAT_TICKS_PER_US; }
+#endif
 #else
 static uint32_t own_t_ref, own_rem;
 static int64_t own_us_ref = 1000000;
@@ -79,6 +82,14 @@ static int64_t own_us(void)                      /* from plat_ticks24 (TIMER4); 
     own_rem %= PLAT_TICKS_PER_US;
     return own_us_ref;
 }
+#if FM1B_USB_NET
+static int64_t own_us_of(uint32_t t24)            /* own_us at a plat_ticks24 of the last minute: from the one count own_us
+                                                   * read (the sound's interrupt takes 5 ms between two reads now and then) */
+{
+    int64_t us = own_us();
+    return us - (own_t_ref - own_rem - t24) / PLAT_TICKS_PER_US;
+}
+#endif
 #endif
 static uint32_t own_ms(void) { return plat_ms(); }
 
@@ -354,6 +365,7 @@ static struct {
 #if FM1B_LINK
 static void own_link_addr(uint32_t ip);           /* link/link_own.c: the address came or went */
 static void own_link_poll(int64_t now);
+static void own_link_stamp(uint8_t *eth, uint32_t n);   /* .. and a frame leaves by the cable now */
 #endif
 #if FM1B_WIFI_AP
 static void wa_send(uint32_t len);                /* wifi_own_ap.c: the frame out at the right key, to one client or each */
@@ -380,16 +392,19 @@ static struct {
     uint8_t ready, presented;                     /* the computer's link up; the adapter presented */
     const uint8_t *rx;                            /* a block from the computer, rx_n bytes (0: none) */
     uint32_t rx_n, tx_n, tx_frames;
+    uint32_t late_ms;                             /* the block arrived this long before the main loop reads it */
     uint8_t tx[FELUCCA_NCM_TX_MAX];               /* the last frame to the computer, tx_n bytes (the test clears tx_n) */
-} un_fake = {0, 1, 0, 0, 0, 0, {0}};
+} un_fake = {0, 1, 0, 0, 0, 0, 0, {0}};
 static int usb_ncm_ready(void) { return un_fake.presented && un_fake.ready; }
 static uint32_t usb_ncm_rx(const uint8_t **p) { *p = un_fake.rx; return un_fake.rx_n; }
+static uint32_t usb_ncm_rx_at(void) { return plat_ticks24() - un_fake.late_ms * 1000u * PLAT_TICKS_PER_US; }
 static void usb_ncm_rx_done(void) { un_fake.rx_n = 0; }
 static uint8_t *usb_ncm_tx_frame(void) { return usb_ncm_ready() && !un_fake.tx_n ? un_fake.tx : 0; }
 static int usb_ncm_tx_send(uint32_t len) { un_fake.tx_n = len; un_fake.tx_frames++; return 1; }
 static void usb_ncm_switch(uint32_t on) { un_fake.presented = (uint8_t)(on != 0); }
 static int usb_ncm_presented(void) { return un_fake.presented; }
 static void usb_ncm_set_mac(const uint8_t mac[6]) { (void)mac; }
+static uint8_t usb_ncm_fast;
 #define UN_SHARED 0                               /* (nothing to share with) */
 #else
 #define UN_SHARED (FELUCCA_CDC || NCM_DROPS_OUT)  /* (the adapter takes the console's or the audio output's place) */
@@ -399,9 +414,18 @@ static struct {
     uint8_t up;                                   /* the hub runs: the cable's link is up and the service (wl) on it */
     uint8_t usb;                                  /* the service is the cable's alone (no air) */
     uint32_t q_n, rx_blocks, rx_bad;
+    int64_t at;                                   /* own_us when the block being read arrived */
+    uint32_t fast_ms;                             /* .. and plat_ms at the last frame of a measured round trip (un_fast) */
     uint8_t q[UN_Q];
     uint8_t f[UN_F];
 } un;
+/* A round trip is being measured over the cable (Link's ping or pong, link_own.c: a hundred or so in a second, every half
+ * a minute): the adapter's packets are served during the sound's render too, until UN_FAST_MS after the last. Always, they
+ * took a full pattern over its limit now and then */
+#define UN_FAST_MS 200u
+#if FM1B_LINK
+static void un_fast(void) { un.fast_ms = plat_ms(); usb_ncm_fast = 1; }
+#endif
 static uint8_t *un_room(uint32_t *cap)            /* where the next frame for the cable goes, *cap bytes at most (0: full) */
 {
     uint32_t used = un.q_n + 2u;
@@ -412,14 +436,6 @@ static uint8_t *un_room(uint32_t *cap)            /* where the next frame for th
     *cap = UN_Q - used < FELUCCA_NCM_TX_MAX ? UN_Q - used : FELUCCA_NCM_TX_MAX;
     return un.q + used;
 }
-static void un_put(uint32_t n)                    /* the frame written at un_room, n bytes, queued */
-{
-    if (!n)
-        return;
-    un.q[un.q_n] = (uint8_t)n;
-    un.q[un.q_n + 1u] = (uint8_t)(n >> 8);
-    un.q_n += 2u + n;
-}
 static void un_drain(void)                        /* the first frame waiting to the adapter, once its last block went */
 {
     uint32_t n, i;
@@ -428,10 +444,36 @@ static void un_drain(void)                        /* the first frame waiting to 
         return;
     n = un.q[0] | (uint32_t)un.q[1] << 8;
     memcpy(t, un.q + 2, n);
+#if FM1B_LINK
+    own_link_stamp(t, n);
+#endif
     (void)usb_ncm_tx_send(n);
     un.q_n -= 2u + n;
     for (i = 0; i < un.q_n; i++)                  /* (the rest down to the start, front first: no memmove in the firmware) */
         un.q[i] = un.q[i + 2u + n];
+}
+static void un_put(uint32_t n)                    /* the frame written at un_room, n bytes, queued; sent now if the adapter is free
+                                                   * (Link's pings carry the time they were made: a pass later is a wrong one) */
+{
+    if (!n)
+        return;
+    un.q[un.q_n] = (uint8_t)n;
+    un.q[un.q_n + 1u] = (uint8_t)(n >> 8);
+    un.q_n += 2u + n;
+    un_drain();
+}
+/* everything queued out and the adapter free, or 1 ms gone (a small frame takes about 0.3 ms): what Link sends next then
+ * leaves when it is made. The computer puts what waited for us in one block; answered one a pass, every answer but the
+ * first told Link's round trip wrong (Live's clock 5 ms off beside a busy pattern) */
+static void un_clear(void)
+{
+#ifdef PLAT_HOST
+    un_drain();                                   /* (the stand-in's frame goes when the test takes it) */
+#else
+    uint32_t t0 = plat_ticks24();
+    while (un.up && (un.q_n || !usb_ncm_tx_frame()) && plat_ticks24() - t0 < 1000u * PLAT_TICKS_PER_US)
+        un_drain();
+#endif
 }
 static int un_local(uint32_t len)                 /* the IP layer's frame at own_frame(): the cable's copy queued; 1: and the
                                                    * air's (0: the computer's alone, or the cable is all there is) */
@@ -840,7 +882,7 @@ static void un_start_usb(void)                    /* the service on the cable al
 }
 static void un_datagram(void *ctx, const uint8_t *eth, uint32_t len)   /* one frame the computer sent */
 {
-    uint32_t n, tl = 0, ip;
+    uint32_t n, tl = 0, ip, n_ip;
 #if OWN_LEGS
     struct wifi_ip *li = LG_ON ? &lg.ip : &wl.ip;  /* (the IP layer of the cable's side: the second leg's when the router leg is up) */
     int air = WL_JN || (LG_ON && JNK_UP && jnk.beside);
@@ -858,9 +900,14 @@ static void un_datagram(void *ctx, const uint8_t *eth, uint32_t len)   /* one fr
     if (!n)
         return;
     ip = un_eth_src_ip(eth, len);
+    n_ip = un_addr_near(li->ip, ip);
+    if (n_ip != li->ip) {                         /* (Live's Link hears its own /24 only: an address beside the computer's, Link told) */
+        li->ip = n_ip;
+        own_on_addr(0, n_ip);
+    }
     if (ip && ip != li->ip)
         wifi_ip_arp_learn(li, ip, un.hub.mac);   /* (the computer: where the IP layer's replies go) */
-    if (wifi_ip_early_filter(li, un.f, n) && wifi_ip_rx_frame(li, un.f, n, own_us(), own_frame(), &tl) == 1 && tl) {
+    if (wifi_ip_early_filter(li, un.f, n) && wifi_ip_rx_frame(li, un.f, n, un.at, own_frame(), &tl) == 1 && tl) {
 #if OWN_LEGS
         if (LG_ON) {
             lg_send(tl);
@@ -874,7 +921,9 @@ static void un_datagram(void *ctx, const uint8_t *eth, uint32_t len)   /* one fr
 static void un_poll(void)
 {
     const uint8_t *p;
-    uint32_t n;
+    uint32_t n, k;
+    if (usb_ncm_fast && plat_ms() - un.fast_ms > UN_FAST_MS)
+        usb_ncm_fast = 0;
     int cable = usb_ncm_ready(), mode_ok = wn_st.mode == WN_MODE_OFF || LG_ON;   /* (WI-FI off: JANK alone or neither; WI-FI ON: the cable is the second leg, lg_wanted) */
     if (!cable || !mode_ok) {                     /* nothing to carry: the computer's frames read and dropped */
         if (un.usb) {
@@ -907,9 +956,9 @@ static void un_poll(void)
     un.up = (uint8_t)(LG_ON || (wl.on && (un.usb || WL_JN)));
     if (!un.up)
         return;
-    n = usb_ncm_rx(&p);
-    if (n) {
+    for (k = 0; k < 8u && (n = usb_ncm_rx(&p)) != 0; k++) {   /* (all that came: up to 8 wait in the driver) */
         un.rx_blocks++;
+        un.at = own_us_of(usb_ncm_rx_at());       /* (the arrival, not now: a busy pattern's main loop comes round every 10..25 ms) */
         if (ncm_ntb_each(p, n, un_datagram, 0) < 0)
             un.rx_bad++;
         usb_ncm_rx_done();

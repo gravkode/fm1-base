@@ -180,6 +180,12 @@ static void test_computer(void)
     assert(un_eth_src_ip(eth, n) == COMP_IP);
     n = arp(eth, BCAST, MAC, 1, MAC, COMP_IP, z6, PEER_IP);
     assert(un_eth_src_ip(eth, n) == COMP_IP && un_eth_src_ip(eth, 13) == 0);
+    /* the FM-1's address beside the computer's: Ableton Live's Link hears its own /24 only */
+    assert(un_addr_near(0xA9FE7370u, 0xA9FEC4B5u) == 0xA9FEC470u);           /* 169.254.115.112 by .196.181: .196.112 */
+    assert(un_addr_near(0xA9FEC470u, 0xA9FEC4B5u) == 0xA9FEC470u);           /* there: it stays */
+    assert(un_addr_near(0xA9FE73B5u, 0xA9FEC4B5u) == 0xA9FEC4B6u);           /* the computer's last byte: the next */
+    assert(un_addr_near(0xA9FEC4B5u, 0xA9FEC4B5u) == 0xA9FEC4B6u && un_addr_near(0xA9FE01FEu, 0xA9FEC4FEu) == 0xA9FEC401u);
+    assert(un_addr_near(0xA9FE7370u, 0) == 0xA9FE7370u && un_addr_near(0xA9FE7370u, 0xC0A80132u) == 0xA9FE7370u);   /* (an ARP probe's 0.0.0.0, a router's) */
     printf("usbnet: the computer's frames (ARP, ping, Link, broadcast, a unit's, IPv6, foreign, too large): OK\n");
 }
 

@@ -246,6 +246,16 @@ uint32_t un_usb_to_air(struct un_hub *h, const uint8_t *eth, uint32_t len, uint1
     return n;
 }
 
+uint32_t un_addr_near(uint32_t ours, uint32_t comp)
+{
+    uint32_t z = ours & 0xFFu;
+    if ((comp >> 16) != 0xA9FEu || (ours >> 16) != 0xA9FEu)
+        return ours;
+    if (z == (comp & 0xFFu))                      /* (the last byte is the computer's too: the next one) */
+        z = z < 254u ? z + 1u : 1u;
+    return (comp & 0xFFFFFF00u) | z;
+}
+
 uint32_t un_eth_src_ip(const uint8_t *eth, uint32_t len)
 {
     const uint8_t *p = eth + UN_ETH_HDR;

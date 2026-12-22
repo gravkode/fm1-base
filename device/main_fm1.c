@@ -360,6 +360,12 @@ void fm1_timer5_irq(void)
     if (fm1b_dbg.in_audio || !usb_due)
         uac_service();
 #endif
+#if FELUCCA_NCM
+    /* the network adapter's packets: every tick while a frame is half through; in the render only while a round trip is
+     * measured (felucca-bsp usb.c) */
+    if (fm1b_dbg.in_audio ? usb_ncm_fast && (usb_ncm_busy() || t_usb == usb_t) : !usb_due && usb_ncm_busy())
+        usb_ncm_tick();
+#endif
     if (usb_due && !fm1b_dbg.in_audio) {
         usb_due = 0;
         usb_poll();

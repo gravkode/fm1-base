@@ -724,7 +724,8 @@ void plat_console_present(int on);        /* the console presented (the default)
                                            * other device */
 
 /* the USB network (fm1.toml usb_net = true: FM1B_USB_NET; felucca-bsp's CDC-NCM function, device/wifi_own.c): the
- * computer sees an Ethernet adapter. The FM-1's own IP layer and Link run on it (an address 169.254.x.y, as MODE JANK's)
+ * computer sees an Ethernet adapter. The FM-1's own IP layer and Link run on it (an address 169.254.x.y, as MODE JANK's;
+ * once the computer has spoken, one in its own /24, which Ableton Live's Link asks for: wifi_usbnet.h un_addr_near)
  * while the Wi-Fi is OFF or in MODE JANK; in MODE JANK the computer is also on the group's air, one more unit (the
  * computer's own Link: Live and the FM-1s of the group in one session). In the other Wi-Fi modes the adapter carries
  * nothing. It uses the console's endpoints, and those of the audio output's feedback (usb_audio_out_feedback): in a

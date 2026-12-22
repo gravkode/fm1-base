@@ -370,6 +370,7 @@ static void legs_tests(void)
     af_n = 0, n_w1 = n_w8 = 0;
     net_run(300);
     check(n_w1 > 0 && pr_heard_ip == RT_IP && pr_mep == RT_IP, "the router's peer hears the FM-1 at the router's address, its endpoint the router's too");
+    check(LG_IP >> 8 == PC.ip >> 8, "the leg's address is in the computer's /24");
     check(pc_heard_ip == LG_IP && pc_mep == LG_IP && !n_w8, "the computer hears it at the leg's address (endpoint the same), nothing on the group's air (JANK off)");
     /* the join: the three peers and the FM-1 end in one session, a change of tempo on one leg reaches the others */
     net_run(20000);
@@ -378,6 +379,36 @@ static void legs_tests(void)
     lk_set_tempo(&PR.k, 400000, (int64_t)ms * 1000);
     net_run(8000);
     check(plat_link_mpb() == 400000 && lk_mpb(&PC.k) == 400000, "a tempo set on the router leg reaches the computer on the cable, nothing relayed but the node's own broadcast");
+    {                                             /* the computer's ping, read 10 ms after it came: the pong's time is halfway, 5 ms ago */
+        static uint8_t e[200];
+        uint8_t u[8 + 25] = {0x51, 0x48, 0x51, 0x48, 0, 33, 0, 0, '_', 'l', 'i', 'n', 'k', '_', 'v', 1, 1, '_', '_', 'h', 't', 0, 0, 0, 8, 1, 2, 3, 4, 5, 6, 7, 8};
+        const uint8_t *q = un_fake.tx + 42;
+        uint32_t k;
+        un_fake.late_ms = 10;
+        computer_sends(e, e_ip(e, un.hub.mac_l, un.hub.mac, COMP_IP, LG_IP, 17, u, sizeof u));
+        for (k = 0; k < 5u; k++) {
+            un_fake.tx_n = 0;
+            run(1);
+            un_fake.late_ms = 0;
+            if (un_fake.tx_n > 42u && !memcmp(q, "_link_v\x01\x02", 9))
+                break;
+        }
+        check(k < 5u && r64(q + 33) == ghost(OWN_LK, own_us() - 5000), "a ping read late: the pong says the time halfway between its arrival and the answer");
+        check(!memcmp(q + 41, u + 17, 16), ".. with the ping's own entry after it");
+        /* a ping of ours made 7 ms before it leaves (the adapter was busy) says when it left */
+        un_fake.tx_n = 1;
+        send_ping(OWN_LK, COMP_IP, 20808, own_us(), 0, 0);
+        ms += 7;
+        un_fake.tx_n = 0;
+        un_drain();
+        check(!memcmp(q, "_link_v\x01\x01", 9) && r64(q + 17) == own_us(), "a ping that waited for the adapter: its time is when it left");
+        un_fake.tx_n = 0;
+        check(usb_ncm_fast, "meanwhile the adapter is served during the render too");
+        for (k = 0; k < 40u * 1000u && usb_ncm_fast; k++) {   /* (the peers' own measurements hold it on) */
+            net_step();
+        }
+        check(k < 40u * 1000u, ".. and no longer once nothing is measured");
+    }
     lk_set_tempo(&PC.k, 450000, (int64_t)ms * 1000);
     net_run(8000);
     check(plat_link_mpb() == 450000 && lk_mpb(&PR.k) == 450000, "a tempo set on the cable reaches the router's peer");
@@ -423,6 +454,13 @@ static void legs_tests(void)
     net_run(50);
 }
 
+static int64_t at_seen;
+static void at_rx(void *ctx, uint32_t ip, uint16_t port, const uint8_t *p, uint32_t n, int64_t at_us)
+{
+    (void)ctx, (void)ip, (void)port, (void)p, (void)n;
+    at_seen = at_us;
+}
+
 int main(void)
 {
     static uint8_t e[700], e2[700];
@@ -439,6 +477,13 @@ int main(void)
     ip = plat_usb_net_addr();
     check(plat_usb_net() == USB_NET_UP && un.usb && wl.on, "the computer's link up: the service on the cable alone");
     check((ip >> 16) == 0xA9FEu && ip == wl.ip.ip, "its address a link-local one, MODE JANK's");
+    check((ip ^ COMP_IP) >> 8, ".. in another /24 than the computer's (or the next check says nothing)");
+    n = e_arp(e, COMP_IP);                        /* (the computer tells its own address, as each does once it has one) */
+    computer_sends(e, n);
+    run(1);
+    ip = plat_usb_net_addr();
+    check(ip >> 8 == COMP_IP >> 8 && ip != COMP_IP && ip == wl.ip.ip, "the computer heard: an address in its /24, where Ableton Live's Link hears it");
+    un_fake.tx_n = 0;
     check(!plat_wifi_addr() && !plat_wifi_ip(), ".. the cable's, not the Wi-Fi's (OFF: no Wi-Fi address shown)");
     /* the computer finds the FM-1 (ARP), then pings it and asks once more, in one block */
     n = e_arp(e, ip);
@@ -456,12 +501,27 @@ int main(void)
     run(2);
     check(un_fake.tx_n == 42 && un_fake.tx[21] == 2, ".. and the ARP after it, from the same block, next");
     un_fake.tx_n = 0;
+    {                                             /* a datagram read 12 ms after it arrived: its reader gets the arrival */
+        uint8_t u[12] = {0x51, 0xA4, 0x51, 0xA4, 0, 12, 0, 0, 'l', 'a', 't', 'e'};
+        check(plat_net_udp_open(20900, at_rx, 0) == 0, "a port for the arrival's check");
+        n = e_ip(e, un.hub.mac_l, un.hub.mac, COMP_IP, ip, 17, u, sizeof u);
+        un_fake.late_ms = 12;
+        computer_sends(e, n);
+        run(1);
+        check(at_seen == (int64_t)(ms - 12u) * 1000, "a block read late: its datagrams carry the time they arrived");
+        un_fake.late_ms = 0;
+        plat_net_udp_close(20900);
+        un_fake.tx_n = 0;
+    }
     check(!air_n, "nothing on the air with the Wi-Fi OFF");
     /* MODE JANK: once the air is up, the cable joined to it */
     plat_wifi_mode(WIFI_MODE_JANK);
     run(3500);
     check(JNK_UP && wl.jn && !un.usb && un.up, "MODE JANK's air up: the cable joined to it");
-    check(plat_usb_net_addr() == ip, ".. at the same address");
+    n = e_arp(e, COMP_IP);
+    computer_sends(e, n);
+    run(1);
+    check(plat_usb_net_addr() == ip, ".. at the same address once the computer is heard");
     un_fake.tx_n = 0;
     a0 = air_n;
     n = e_link(e, un.hub.mac, COMP_IP);
@@ -487,6 +547,10 @@ int main(void)
           "MODE AUTO, nothing joined: the cable is up on its own leg, a link-local address");
     check(!plat_wifi_addr(), ".. the Wi-Fi has no address of its own yet");
     un_fake.tx_n = 0;
+    n = e_arp(e, COMP_IP);
+    computer_sends(e, n);
+    run(1);
+    check(LG_IP >> 8 == COMP_IP >> 8 && LG_IP != COMP_IP, ".. in the computer's /24 once it is heard");
     n = e_arp(e, LG_IP);
     computer_sends(e, n);
     run(1);
@@ -506,6 +570,9 @@ int main(void)
 #endif
     plat_wifi_mode(WIFI_MODE_OFF);
     run(5);
+    n = e_arp(e, COMP_IP);
+    computer_sends(e, n);
+    run(1);
     check(un.up && un.usb && plat_usb_net_addr() == ip, "OFF again: the cable's service back, the same address");
     un_fake.ready = 0;
     run(2);

@@ -90,11 +90,52 @@ static int own_link_send(void *ctx, uint32_t ip, uint16_t port, const uint8_t *p
 #endif
     return plat_net_udp_send(LK_MCAST_PORT, ip, port, p, n);
 }
+#if FM1B_USB_NET
+/* A ping or a pong of ours leaves by the cable now (wifi_own.c un_drain, just before the adapter has it): its time is
+ * now's, not when link.c made it. The sound's interrupt takes up to 5 ms of every 5.8 in a full pattern, and any of it
+ * between the two is an error of half as much in the peer's clock. eth: Ethernet, IPv4 without options, UDP, "_link_v" 1,
+ * its type; __ht is a ping's first entry, __gt a pong's second (send_ping, pong). (The IP layer's UDP has no checksum to
+ * mend; a frame another unit's, from the air, is left alone) */
+static int64_t own_link_pong_now;                 /* the time the pong being made counts from (own_link_rx); 0: none is */
+static void own_link_stamp(uint8_t *eth, uint32_t n)
+{
+    uint8_t *p = eth + 42, *v;
+    int64_t t, now;
+    int i;
+    if (n < 42u + 25u || eth[12] != 8u || eth[13] || eth[14] != 0x45u || eth[23] != 17u || memcmp(p, LINKV, 8) ||
+        memcmp(eth + 6, un.hub.mac_l, 6))
+        return;
+    now = own_us();
+    if (p[8] == L_PING && r32(p + 9) == K_HT) {
+        v = p + 17;
+        t = now;
+    } else if (p[8] == L_PONG && n >= 42u + 41u && r32(p + 25) == K_GT && own_link_pong_now) {
+        v = p + 33;
+        t = r64(v) + ((now - own_link_pong_now) >> 1);   /* (half: a pong's time is the middle of arrival and answer) */
+    } else {
+        return;
+    }
+    un_fast();
+    for (i = 0; i < 8; i++)
+        v[i] = (uint8_t)((uint64_t)t >> (56 - 8 * i));
+}
+#endif
 static void own_link_rx(void *ctx, uint32_t src_ip, uint16_t src_port, const uint8_t *p, uint32_t n, int64_t at_us)
 {
     (void)ctx;
-    if (lko.on)
-        lk_rx(OWN_LK, at_us, src_ip, src_port, p, n);
+#if FM1B_USB_NET
+    un_clear();                                   /* (our answer goes when lk_rx_at is told it does) */
+#endif
+    if (lko.on) {
+        int64_t now = own_us();
+#if FM1B_USB_NET
+        own_link_pong_now = un.q_n ? 0 : now;     /* (frames still waiting: one of them may be an older pong) */
+#endif
+        lk_rx_at(OWN_LK, now, at_us, src_ip, src_port, p, n);
+#if FM1B_USB_NET
+        own_link_pong_now = 0;
+#endif
+    }
 }
 static void own_link_start(uint32_t ip)           /* an address and Link wanted: a session of our own, then the others' */
 {

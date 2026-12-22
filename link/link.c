@@ -23,6 +23,7 @@
 #define LK_REMEASURE_US 10000000           /* Sessions.hpp scheduleRemeasurement is 30 s: oftener, with the drift learned */
 #define LK_FAST_DIV 2u                     /* the median of the fastest half of the points (round trip) .. */
 #define LK_FAST_MIN 8u                     /* .. and at least these */
+#define LK_FAST_US 250                     /* .. none slower than 1.5 times the fastest and this */
 #define LK_DRIFT_MAX_Q30 214748            /* 200 ppm: any more is a measurement gone wrong */
 #define LK_HIST 8u                         /* the drift: the slope through the last 8 measurements (~80 s) .. */
 #define LK_HIST_SPAN_US 20000000           /* .. once they span 20 s. (A filter on single steps learned -20 ppm from
@@ -523,7 +524,8 @@ static int64_t rdiv(int64_t a, uint32_t s)         /* round(a / 2^s) half away f
 
 /* Link takes the median of all its points (Median.hpp). Over Wi-Fi a point whose ping or pong waited in a queue is off by
  * half that wait, and queues are rarely the same both ways: the points with the fastest round trips are the clean ones.
- * The fastest half (n / LK_FAST_DIV; at least LK_FAST_MIN) keeps their d2 at the front of v, then their median */
+ * The fastest half (n / LK_FAST_DIV) keeps their d2 at the front of v, then their median; of that half only those near the
+ * fastest of all (1.5 times and LK_FAST_US), at least LK_FAST_MIN: a queue most points waited in is no clean half */
 static uint32_t fastest(int64_t *v, int16_t *rtt, uint32_t n)
 {
     uint32_t i, j, keep = n / LK_FAST_DIV;
@@ -539,6 +541,8 @@ static uint32_t fastest(int64_t *v, int16_t *rtt, uint32_t n)
         v[j] = x;
         rtt[j] = r;
     }
+    while (keep > LK_FAST_MIN && rtt[keep - 1u] > rtt[0] + rtt[0] / 2 + LK_FAST_US)
+        keep--;
     return keep;
 }
 
@@ -558,7 +562,8 @@ static int64_t median2(int64_t *v, uint32_t n)     /* the median of twice-values
 
 static int16_t rtt16(int64_t us) { return (int16_t)(us < 0 ? 0 : us > 32767 ? 32767 : us); }
 
-static void meas_pong(struct lk_node *k, uint32_t ip, uint16_t port, const uint8_t *p, const uint8_t *e, int64_t now)
+/* (at: when the pong arrived; now, when it is read, is when the next ping goes) */
+static void meas_pong(struct lk_node *k, uint32_t ip, uint16_t port, const uint8_t *p, const uint8_t *e, int64_t now, int64_t at)
 {
     uint8_t sess[8] = {0};
     int64_t gt = 0, pgt = 0, pht = 0;
@@ -585,8 +590,8 @@ static void meas_pong(struct lk_node *k, uint32_t ip, uint16_t port, const uint8
     }
     send_ping(k, ip, port, now, gt, 1);
     if (gt && pht && k->meas.n < LK_PTS) {
-        k->meas.rtt[k->meas.n] = rtt16(now - pht);                 /* our ping and its pong */
-        k->meas.d2[k->meas.n++] = 2 * gt - (now + pht);
+        k->meas.rtt[k->meas.n] = rtt16(at - pht);                  /* our ping and its pong */
+        k->meas.d2[k->meas.n++] = 2 * gt - (at + pht);
         if (pgt && k->meas.n < LK_PTS) {
             k->meas.rtt[k->meas.n] = rtt16(gt - pgt);              /* its two pings around our pong */
             k->meas.d2[k->meas.n++] = gt + pgt - 2 * pht;
@@ -601,8 +606,9 @@ static void meas_pong(struct lk_node *k, uint32_t ip, uint16_t port, const uint8
     k->meas.due = now + LK_PING_US;
 }
 
-/* the ping responder (PingResponder.hpp): our session and ghost time, then their payload back */
-static void pong(struct lk_node *k, uint32_t ip, uint16_t port, const uint8_t *p, uint32_t n, int64_t now)
+/* the ping responder (PingResponder.hpp): our session and ghost time, then their payload back. The peer takes our time
+ * for the middle of its round trip: that is halfway between the ping's arrival (at) and the pong, not the pong's own */
+static void pong(struct lk_node *k, uint32_t ip, uint16_t port, const uint8_t *p, uint32_t n, int64_t now, int64_t at)
 {
     uint8_t b[96];
     struct wr w = {b, 0};
@@ -615,7 +621,7 @@ static void pong(struct lk_node *k, uint32_t ip, uint16_t port, const uint8_t *p
     wkey(&w, K_SESS, 8);
     wid(&w, k->sess);
     wkey(&w, K_GT, 8);
-    w64(&w, ghost(k, now));
+    w64(&w, ghost(k, at + ((now - at) >> 1)));
     for (i = 0; i < n; i++)
         w8(&w, p[i]);
     if (k->cfg.send)
@@ -737,6 +743,11 @@ static void peer_state(struct lk_node *k, const uint8_t *id, uint32_t ttl, const
 
 void lk_rx(struct lk_node *k, int64_t now, uint32_t ip, uint16_t port, const uint8_t *p, uint32_t n)
 {
+    lk_rx_at(k, now, now, ip, port, p, n);
+}
+
+void lk_rx_at(struct lk_node *k, int64_t now, int64_t at, uint32_t ip, uint16_t port, const uint8_t *p, uint32_t n)
+{
     uint32_t i;
     if (!k->on || n < 9u || n > LK_MSG_MAX)
         return;
@@ -744,9 +755,9 @@ void lk_rx(struct lk_node *k, int64_t now, uint32_t ip, uint16_t port, const uin
         ;
     if (i == 8u) {
         if (p[8] == L_PING)
-            pong(k, ip, port, p + 9, n - 9u, now);
+            pong(k, ip, port, p + 9, n - 9u, now, at);
         else if (p[8] == L_PONG && k->meas.on)
-            meas_pong(k, ip, port, p + 9, p + n, now);
+            meas_pong(k, ip, port, p + 9, p + n, now, at);
         return;
     }
     for (i = 0; i < 8u && p[i] == ASDP[i]; i++)

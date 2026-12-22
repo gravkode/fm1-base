@@ -55,6 +55,11 @@ uint32_t un_usb_to_local(struct un_hub *h, const uint8_t *eth, uint32_t len, uin
 uint32_t un_usb_to_air(struct un_hub *h, const uint8_t *eth, uint32_t len, uint16_t *seq, uint8_t *air, uint32_t cap);
 /* the IPv4 source of an Ethernet frame (host order; 0: none) */
 uint32_t un_eth_src_ip(const uint8_t *eth, uint32_t len);
+/* the FM-1's address beside the computer's (host order): the computer's /24 with our last byte (the next one where that
+ * is the computer's), so ours itself once it is there. From October 2023 to March 2026 Ableton's Link took messages from
+ * its own /24 only (discovery/UdpMessenger.hpp; Ableton Live 11.3 has it), though a link-local network is a /16: with an
+ * address from another /24 the FM-1 hears Live and Live never answers. comp not a link-local address: ours as it is */
+uint32_t un_addr_near(uint32_t ours, uint32_t comp);
 /* jank's mark on the air (03:6a:6b.. / 07:6a:6b..: a unicast sent group-addressed by a jank beside a router) cleared */
 void un_air_unmark(uint8_t dst[6]);
 
