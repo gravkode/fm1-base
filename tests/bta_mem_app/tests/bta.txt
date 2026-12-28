@@ -2,7 +2,7 @@
 wait 1200
 expect bta 3
 expect latency_ms -1
-expect mem_bytes 17728
+expect mem_bytes 20528
 expect mem_take -1
 bta add A
 bta add B

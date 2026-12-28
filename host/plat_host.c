@@ -907,25 +907,35 @@ static uint8_t bth_loaded = 1;
 static void bth_load(void) {}
 static void bth_keep(void) {}
 #endif
+static uint8_t *bth_tab;                          /* APP_BTA_KEPT: the engine's table, once the radio ran (below) */
 static void bta_boot(void)                        /* a boot (the simulator's reboot too): nothing up, the list to load */
 {
     bth_st = PLAT_BTA_OFF;
     bth_nfound = 0;
+    bth_tab = 0;
 #ifdef APP_BLE_STORE
     bth_nmem = 0;
     bth_loaded = 0;
 #endif
 }
 /* fm1.toml bt_audio_mem = "app" (FM1B_BTA_MEM): the block as the device's stack takes it (the same size: bt_page.c
- * BP_MEM_BYTES, 40 x 332 + 40 x 2 queued packets and 12 receptions of 364 B), written while on (as the device's queue
- * is: a block taken back too early, or one too short, fails under ASan) */
-#define BTH_MEM_BYTES (13360u + 12u * 364u)
+ * BP_MEM_BYTES, 40 x 332 + 40 x 2 queued packets and 12 receptions of 364 B; bt_acl.c's encoder, 2,800 B), written while
+ * on (as the device's queue is: a block taken back too early, or one too short, fails under ASan) */
+#define BTH_MEM_BYTES (13360u + 12u * 364u + 2800u)
 static uint8_t *bth_mem_p;
-uint32_t plat_bta_mem_bytes(void) { return FM1B_BTA_MEM ? BTH_MEM_BYTES : 0u; }
+#ifdef APP_BTA_KEPT
+#define BTH_KEPT 5168u                            /* the engine's table, at the block's end: written on once the radio ran */
+#else
+#define BTH_KEPT 0u
+#endif
+uint32_t plat_bta_mem_kept(void) { return bth_tab ? BTH_KEPT : 0u; }
+uint32_t plat_bta_mem_bytes(void) { return FM1B_BTA_MEM ? BTH_MEM_BYTES + BTH_KEPT : 0u; }
 int plat_bta_mem(void *p)
 {
     if (!FM1B_BTA_MEM)
         return p ? -1 : 0;
+    if (p && bth_tab && bth_tab != (uint8_t *)p + BTH_MEM_BYTES)
+        return -1;
     if (!p && bth_st != PLAT_BTA_OFF)
         return -1;
     if (p)
@@ -935,6 +945,8 @@ int plat_bta_mem(void *p)
 }
 static void bta_tick(void)
 {
+    if (BTH_KEPT && bth_tab)
+        bth_tab[(now_ms * 5u) % (BTH_KEPT + !BTH_KEPT)]++;
     if (bth_mem_p && bth_st != PLAT_BTA_OFF)
         bth_mem_p[(now_ms * 7u) % BTH_MEM_BYTES]++;   /* (the radio's queue at work: a block gone is written to) */
     if (bth_st == PLAT_BTA_SCANNING && now_ms - bth_t >= 1000u) {
@@ -960,6 +972,8 @@ void plat_bta_on(int on)
             bth_load();
         bth_tried = 0;
         bth_st = bth_rest();
+        if (BTH_KEPT)
+            bth_tab = bth_mem_p + BTH_MEM_BYTES;
     } else if (!on)
         bth_st = PLAT_BTA_OFF;
 }

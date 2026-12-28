@@ -42,8 +42,14 @@
 #define SBC_MULT_32_16_SIMPLIFIED(s16In2, s32In1 , s32OutLow)
 s32OutLow=(int32_t)((int32_t)(s16In2)*(int32_t)(s32In1>>15));
 */
+/* Changed for the FM-1 (Terykons, 2026-12-28): the same low 32 bits of (a * b) >> 15 from two 32-bit products. A 64-bit
+ * multiply inlined among 16-bit loads, as the analysis filter has them, now and then leaves a register one bit off on
+ * this chip (felucca-bsp docs/CPU.md). b = 32768 h + l, l 0..32767: (a * b) >> 15 = a * h + ((a * l) >> 15), exactly */
+static inline int32_t sbc_mult_32_16(int32_t a, int32_t b) {
+  return (int32_t)((uint32_t)a * (uint32_t)(b >> 15) + (uint32_t)((a * (b & 0x7FFF)) >> 15));
+}
 #define SBC_MULT_32_16_SIMPLIFIED(s16In2, s32In1, s32OutLow) \
-  s32OutLow = (int32_t)(((int64_t)(s16In2) * (int64_t)(s32In1)) >> 15);
+  s32OutLow = sbc_mult_32_16((int32_t)(s16In2), (int32_t)(s32In1));
 #if (SBC_IS_64_MULT_IN_IDCT == TRUE)
 #define SBC_MULT_32_32(s32In2, s32In1, s32OutLow)          \
   {                                                        \

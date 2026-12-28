@@ -359,8 +359,10 @@ static void ba_chan_open(uint32_t c)               /* both configurations done *
 #include "bt_sbc.c"                                /* the SBC encoder the media channel sends (bt_audio_feed) */
 static uint16_t ba_rtp_seq;
 static uint32_t ba_rtp_ts;
+#ifndef BA_ENC_LENT
 static struct bt_sbc_ctx ba_sbc;
 static int16_t ba_pcm_acc[BT_SBC_SAMPLES_PER_FRAME * 2] __attribute__((aligned(4)));   /* (sbc_pcm_zero reads it as words) */
+#endif
 static uint32_t ba_pcm_cnt;
 static uint8_t ba_sbc_init_done;
 
@@ -373,17 +375,45 @@ static uint8_t ba_sbc_init_done;
  * BA_BITPOOL (bt_sbc_frame_len: 4 + 8 + ceil((8 + 16 x bitpool) / 8)); a lower agreed bitpool, or plain stereo, is shorter */
 _Static_assert(4u + 12u + 1u + BA_MFRAMES * (12u + (8u + 16u * BA_BITPOOL + 7u) / 8u) == BP_MQB && BP_MQB <= BP_TXB,
                "bt_page.c BP_MQB: the longest audio packet");
+#ifndef BA_ENC_LENT
 static uint8_t ba_mbuf[BA_MFRAMES * 128u];
+#endif
 static uint32_t ba_mlen, ba_mn;
 static uint8_t ba_live;                            /* bt_audio_feed streams (the audio ISR's) */
+#ifdef BA_ENC_LENT
+/* the encoder's memory, 2.8 KB, in the app's block too (FM1B_BTA_MEM, bt_own_audio.c plat_bta_mem): only the feed uses it,
+ * and only while a stream runs, which needs the block; each new stream sets all of it (ba_live, below) */
+#include "bt_rate.c"
+struct ba_enc_mem {
+    struct bt_sbc_ctx sbc;
+    struct bt_rate rate;
+    int32_t hist[ENC_VX_BUFFER_SIZE / 2];
+    int16_t pcm[BT_SBC_SAMPLES_PER_FRAME * 2] __attribute__((aligned(4)));
+    uint8_t mbuf[BA_MFRAMES * 128u];
+};
+static struct ba_enc_mem *ba_encp;
+#define ba_sbc (ba_encp->sbc)
+#define ba_rate (ba_encp->rate)
+#define ba_pcm_acc (ba_encp->pcm)
+#define ba_mbuf (ba_encp->mbuf)
+static void ba_enc_set(void *p)                    /* (the interrupts off: plat_bta_mem) */
+{
+    ba_encp = (struct ba_enc_mem *)p;
+    s16X = p ? (int16_t *)ba_encp->hist : 0;
+    ba_pcm_cnt = ba_mlen = ba_mn = 0;              /* (nothing gathered from before) */
+    ba_live = 0;
+}
+#endif
 #ifndef BA_KEEP
 #define BA_KEEP 0u
 #endif
 #if BA_KEEP
 #include "bt_keep.c"                               /* the frames kept for the app's render jobs (plat_bta_job*) */
 #endif
+#ifndef BA_ENC_LENT
 #include "bt_rate.c"                               /* the I2S clock's 44,117.6 Hz to the stream's 44,100 */
 static struct bt_rate ba_rate;
+#endif
 static uint32_t ba_qavg;                           /* the audio packets queued (bt_page.c bp_mq), mean over ~0.7 s, Q8 */
 
 /* how much later than the FM-1's own output the Bluetooth stream leaves us, TIMER4 ticks; -1 not streaming

@@ -172,8 +172,12 @@
 #pragma arm section zidata = "sbc_s32_analysis_section"
 #endif
 static int32_t s32DCTY[16] = {0};
+#ifdef BA_ENC_LENT /* (Terykons: the history in the block the app lends, bt_acl.c ba_enc_set) */
+static int16_t* s16X;
+#else
 static int32_t s32X[ENC_VX_BUFFER_SIZE / 2];
 static int16_t* s16X = (int16_t*)s32X; /* s16X must be 32 bits aligned cf  SHIFTUP_X8_2*/
+#endif
 #if (SBC_USE_ARM_PRAGMA == TRUE)
 #pragma arm section zidata
 #endif

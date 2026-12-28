@@ -348,7 +348,7 @@ uint32_t plat_bta_job_inline(void);    /* frames encoded at the feed instead, si
 int plat_bta_streams(void);            /* 1: the last render went to Bluetooth (the FM-1's own output muted for it); for the
                                         * render (the audio interrupt) to plan its block by. 0 without Bluetooth audio */
 /* Bluetooth audio's big buffers in the app's memory (fm1.toml bt_audio_mem = "app": FM1B_BTA_MEM 1): the audio packets'
- * queue and the receptions' ring, which only a run of the Classic radio uses (a scan, a page, a link), are a block the
+ * queue, the receptions' ring and the SBC encoder's memory, which only a run of the Classic radio uses (a scan, a page, a link), are a block the
  * app lends while an AUDIO mode is on, instead of static RAM: an app that switches Bluetooth audio off has that RAM
  * back. Without it (FM1B_BTA_MEM 0) they are static and these say so (bytes 0, the block refused).
  *   plat_bta_mem_bytes()  the block's size (4-aligned), 0: static buffers
@@ -360,6 +360,10 @@ int plat_bta_streams(void);            /* 1: the last render went to Bluetooth (
 #endif
 uint32_t plat_bta_mem_bytes(void);
 int plat_bta_mem(void *p);
+/* (Terykons) app.h APP_BTA_KEPT: the radio engine's table, 5,168 B, is in the block too, at its end. Once the Classic radio
+ * has run, nothing stops its engine before the power goes: plat_bta_mem(0) then gives the block back without its last
+ * plat_bta_mem_kept() bytes (0: all of it), and the next block lent must end where the first did (else refused, -1) */
+uint32_t plat_bta_mem_kept(void);
 
 /* WiFi (fm1.toml wifi = true: FM1B_WIFI 1): a station on JieLi's WiFi libraries and the SDK's lwIP, on the same shim.
  * Off until the app turns it on; then it joins the networks it joined before (kept in the app's store object OBJ_WIFI,

@@ -7,7 +7,7 @@
 #include <string.h>
 
 static uint32_t held, phase;
-static uint32_t mem_block[18432u / 4u];            /* (lent when the build asks for one: fm1.toml bt_audio_mem = "app") */
+static uint32_t mem_block[20528u / 4u];            /* (lent when the build asks for one: fm1.toml bt_audio_mem = "app") */
 static int lost_seen;                             /* the last plat_bta_lost answer that was not NONE */
 
 void app_init(void) {}

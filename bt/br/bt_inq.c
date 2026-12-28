@@ -60,7 +60,12 @@ void ble_wl82_rx_irq(void) {}
 #define BTI_OFF_FHS_TX 4200u                       /* the inquiry scan's FHS payload (18 B) */
 #define BTI_OFF_EIR_TX 4224u                       /* its EIR (25 B as stock's) */
 #define BTI_TAB_ALLOC (4480u + 2u * 344u)          /* (+ bt_page.c's two DH5 TX buffers, BP_OFF_TXB0 / 1) */
+#ifdef BTI_TAB_LENT
+static uint8_t *bti_tab;                           /* (Terykons, app.h APP_BTA_KEPT: the end of the app's block, lent with the
+                                                    * rest and never given back once the engine runs: bt_own_audio.c) */
+#else
 static uint8_t bti_tab[BTI_TAB_ALLOC] IN_POOL __attribute__((aligned(4)));   /* zeroed (the pool); the engine's DMA */
+#endif
 static uint8_t bti_le_bb[64] IN_POOL __attribute__((aligned(4)));    /* the LE block's RAM window, no links (`ble`) */
 
 /* ---- what the probe saw (the emulator check reads the first 17 words: tests/bt_inq_emu_test.py) */

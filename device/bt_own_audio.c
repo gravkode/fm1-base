@@ -16,6 +16,12 @@
 #define FELUCCA_BT_DIAG 0
 #define FELUCCA_DUAL 0                            /* (the second core is fm1-base's: it keeps to RAM, cpu2.c) */
 #define IN_POOL PLAT_POOL
+#if FM1B_BTA_MEM
+#define BA_ENC_LENT 1                             /* the encoder's memory in the app's block too (bt_acl.c) */
+#ifdef APP_BTA_KEPT
+#define BTI_TAB_LENT 1                            /* and the radio engine's table, at its end (bt_inq.c) */
+#endif
+#endif
 #ifndef FM1B_BTA_JOBS
 #define FM1B_BTA_JOBS 0                           /* fm1.toml bt_audio_jobs = true: the app runs the SBC frames as render jobs */
 #endif
@@ -283,10 +289,22 @@ void plat_bta_job(void) {}
 void plat_bta_job_keep(int on) { (void)on; }
 uint32_t plat_bta_job_inline(void) { return 0; }
 #endif
+static uint32_t plat_bta_mem_kept_max(void)
+{
+#ifdef BTI_TAB_LENT
+    return (BTI_TAB_ALLOC + 3u) / 4u * 4u;
+#else
+    return 0;
+#endif
+}
+uint32_t plat_bta_mem_kept(void)                  /* (nothing stops the engine once it is up: its table stays its own) */
+{
+    return bti.bredr_up ? plat_bta_mem_kept_max() : 0u;
+}
 uint32_t plat_bta_mem_bytes(void)
 {
 #if FM1B_BTA_MEM
-    return BP_MEM_BYTES;
+    return BP_MEM_BYTES + (uint32_t)sizeof(struct ba_enc_mem) + plat_bta_mem_kept_max();
 #else
     return 0;
 #endif
@@ -299,8 +317,18 @@ int plat_bta_mem(void *p)                         /* (the main loop) */
         return -1;                                /* (still read: the mode on, or the run being let go, bta_stop) */
     if ((uintptr_t)p & 3u)
         return -1;
+#ifdef BTI_TAB_LENT
+    uint8_t *const tab = p ? (uint8_t *)p + BP_MEM_BYTES + sizeof(struct ba_enc_mem) : 0;
+    if (p && bti.bredr_up && tab != bti_tab)
+        return -1;                                /* (the engine has its table where it was lent first) */
+#endif
     f = irq_save();                               /* (neither the audio's interrupt nor the radio's mid-way) */
     bp_mem_set(p);
+    ba_enc_set(p ? (uint8_t *)p + BP_MEM_BYTES : 0);
+#ifdef BTI_TAB_LENT
+    if (!bti.bredr_up)
+        bti_tab = tab;
+#endif
     irq_restore(f);
     return 0;
 #else
@@ -459,7 +487,7 @@ static int bta_frame(const uint8_t *p, uint32_t n)
         for (k = 0; k < 79u; k++)
             used += (uint32_t)bt_afh_used(bp.afh_map, k);
         v[0] = used, v[1] = blt.afh_switches, v[2] = bp.lmp_in, v[3] = bts.lmp_op, v[4] = bp.mq_busy;
-        v[5] = plat_bta_job_inline(), v[6] = fm1_br_frame(bti_tab, 0)->rssi[1], v[7] = bta_caught;
+        v[5] = plat_bta_job_inline(), v[6] = bti.bredr_up ? fm1_br_frame(bti_tab, 0)->rssi[1] : 0u, v[7] = bta_caught;
         for (k = 0, q = b, *q++ = 'C'; k < 8u; k++)
             *q++ = ' ', q = put_dec(q, v[k]);
 #if FM1B_BTA_BUFFER
