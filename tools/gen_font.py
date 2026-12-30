@@ -76,6 +76,9 @@ TRIM = os.environ.get("FM1_FONT_TRIM") == "1"
 PACK = os.environ.get("FM1_FONT_PACK") == "1"
 if PACK and not TRIM:
     raise SystemExit("gen_font: FM1_FONT_PACK needs FM1_FONT_TRIM (fm1.toml font_pack needs font_trim)")
+# FM1_FONT_ONLY="L:0123ABC M:...": those roles with these characters only (fm1.toml font_only), for a large face that an
+# app writes a few words in: the others keep their place and their advance and draw nothing
+ONLY = dict(r.split(":", 1) for r in os.environ.get("FM1_FONT_ONLY", "").split())
 HUF_LEN = 12                    # the longest code (a longer one: the counts halved until none is)
 HUF_CODES = 3
 SIZES = [(n, f, px, sc, pix, first, 126 if n in FULL else last) for n, f, px, sc, pix, first, last in SIZES]
@@ -282,6 +285,9 @@ def main(out):
         h, glyphs = render(ttf, px, scale, pixel, first, last)
         data, offs = [], []
         bws, boxes = [], []
+        if name in ONLY:
+            glyphs = [(adv, bw, g if chr(first + i) in ONLY[name] else [0] * len(g))
+                      for i, (adv, bw, g) in enumerate(glyphs)]
         for adv, bw, g in glyphs:
             offs.append(len(data))
             x0, y0, w, n = 0, 0, bw, h

@@ -69,6 +69,8 @@ APP_DIR holds the app (app.h, app.c, its sources) and its fm1.toml:
                              commit's author)
   words = "words.tsv"        the screen reader's words (fm1-reader), relative to APP_DIR
   font_full = ["L"]          font roles with lower case too (by default M and L have capitals and digits only)
+  font_only = ["L:0123AB"]   a font role with these characters only (no space among them): the others draw nothing
+                             and, with font_trim, take next to no flash
   font_trim = true           each glyph stored as its lit box only (tools/gen_font.py FM1_FONT_TRIM): the same
                              pixels drawn, the fonts about 55 % smaller in flash
   font_pack = true           (with font_trim) each glyph's alphas Huffman-coded too (FM1_FONT_PACK), decoded as
@@ -813,6 +815,7 @@ def generate():
     for c in [[tools / "gen_font.py", GEN / "felucca_font.h"],
               [tools / "gen_words.py", APP / CONF.get("words", "words.tsv"), APP / "web" / "words", GEN / "ann_words.h"]]:
         env = {**os.environ, "FM1_FONT_FULL": " ".join(CONF.get("font_full", [])),
+               "FM1_FONT_ONLY": " ".join(CONF.get("font_only", [])),
                "FM1_FONT_TRIM": "1" if CONF.get("font_trim") else "",
                "FM1_FONT_PACK": "1" if CONF.get("font_pack") else ""}
         if platform.system() == "Darwin":         # Pillow's raqm loads FriBiDi at run time, and uv's own Pythons
